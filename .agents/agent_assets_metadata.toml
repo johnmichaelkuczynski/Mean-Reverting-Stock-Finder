@@ -1020,3 +1020,17 @@ mtime_ms = 1797271122420
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:b0d92c61-69e9-4427-b00c-62f99328260c/be0a7715-3605-48aa-9787-7a556bf4f22b/1089407c-661a-4d0d-9607-26aadb0c70c8"
 storage_version_token = "1797271137668505"
 content_type = "video/mp4"
+
+[[outputs]]
+id = "Hp_mS4n-A-jOBMHc5yLmt"
+uri = "file://generated-artifacts/sharpe-kelly-tiktok/Sharpe-Kelly-Updates-70s.mp4"
+type = "video"
+title = "Sharpe Ratio, Kelly Fraction & Non-Reverting Guardrail (70s)"
+description = "Narrated 1080x1920 vertical video with relaxed British male voiceover (no background music) explaining Annualized Volatility, 1Y Sharpe Ratio, Kelly Fraction, and the ADF p >= 0.05 dash guardrail across all six tabs at https://meanreversion.xyz/."
+logical_id = "46465020-bd29-4691-9172-a89f7d4c1a99"
+content_hash = "sha256:78c7dee121a822d3759798de52330f3c5f091b34a844795586980cbf6494dadd"
+size = 2441930
+mtime_ms = 1797476570255
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:b0d92c61-69e9-4427-b00c-62f99328260c/46465020-bd29-4691-9172-a89f7d4c1a99/6505afde-11d0-46be-9667-27e12923797c"
+storage_version_token = "1797476594706348"
+content_type = "video/mp4"
