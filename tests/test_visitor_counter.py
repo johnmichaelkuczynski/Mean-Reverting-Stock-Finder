@@ -178,9 +178,9 @@ def test_pool_compatible_timeouts_are_transaction_local_not_startup_options():
     with patch("visitor_counter.database_url", return_value="test-dsn"), \
          patch("visitor_counter.psycopg2.connect", return_value=conn) as connect:
         assert visitor_counter.get_visit_counts() == (44, 11)
-    connect.assert_called_once_with("test-dsn", connect_timeout=2)
+    connect.assert_called_once_with("test-dsn", connect_timeout=8)
     statements = [call.args[0].strip() for call in cur.execute.call_args_list]
     assert statements[:2] == [
-        "SET LOCAL statement_timeout = 1500",
-        "SET LOCAL lock_timeout = 1000",
+        "SET LOCAL statement_timeout = 5000",
+        "SET LOCAL lock_timeout = 3000",
     ]

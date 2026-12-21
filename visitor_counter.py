@@ -54,33 +54,67 @@ def anonymous_visitor_id(headers, secret=None):
     return str(uuid.UUID(bytes=digest[:16], version=4))
 
 
+_VISITOR_SCHEMA = """
+CREATE TABLE IF NOT EXISTS site_visitors (
+    visitor_id UUID PRIMARY KEY,
+    first_seen TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen TIMESTAMPTZ NOT NULL DEFAULT now(),
+    visit_count BIGINT NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS site_visit_sessions (
+    session_id UUID PRIMARY KEY,
+    visitor_id UUID NOT NULL REFERENCES site_visitors(visitor_id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS site_visit_stats (
+    counter_key TEXT PRIMARY KEY,
+    total_visits BIGINT NOT NULL DEFAULT 0,
+    unique_visitors BIGINT NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+"""
+
+
 def _connect():
     dsn = database_url()
     if not dsn:
         raise RuntimeError("Database connection is unavailable")
-    return psycopg2.connect(dsn, connect_timeout=2)
+    if dsn.startswith(("postgres://", "postgresql://")) and "sslmode=" not in dsn:
+        dsn += ("&" if "?" in dsn else "?") + "sslmode=require"
+    return psycopg2.connect(dsn, connect_timeout=8)
 
 
 def _bound_queries(cursor):
     # The external pool rejects timeout GUCs in connection startup options.
     # Transaction-local settings work with pooling and cannot leak to others.
-    cursor.execute("SET LOCAL statement_timeout = 1500")
-    cursor.execute("SET LOCAL lock_timeout = 1000")
+    cursor.execute("SET LOCAL statement_timeout = 5000")
+    cursor.execute("SET LOCAL lock_timeout = 3000")
+
+
+def _ensure_visitor_tables():
+    with closing(_connect()) as connection, connection:
+        with connection.cursor() as cursor:
+            _bound_queries(cursor)
+            cursor.execute(_VISITOR_SCHEMA)
 
 
 @st.cache_data(ttl=30, show_spinner=False)
 def get_visit_counts():
-    with closing(_connect()) as connection, connection:
-        with connection.cursor() as cursor:
-            _bound_queries(cursor)
-            cursor.execute(
-                """
-                SELECT total_visits, unique_visitors
-                FROM site_visit_stats
-                WHERE counter_key = 'public'
-                """
-            )
-            row = cursor.fetchone()
+    try:
+        with closing(_connect()) as connection, connection:
+            with connection.cursor() as cursor:
+                _bound_queries(cursor)
+                cursor.execute(
+                    """
+                    SELECT total_visits, unique_visitors
+                    FROM site_visit_stats
+                    WHERE counter_key = 'public'
+                    """
+                )
+                row = cursor.fetchone()
+    except psycopg2.errors.UndefinedTable:
+        _ensure_visitor_tables()
+        return (0, 0)
     return (int(row[0]), int(row[1])) if row else (0, 0)
 
 
@@ -89,55 +123,62 @@ def record_visit(visitor_id, session_id):
     session_id = normalize_visitor_id(session_id)
     if visitor_id is None or session_id is None:
         raise ValueError("Invalid anonymous visit identifier")
-    with closing(_connect()) as connection, connection:
-        with connection.cursor() as cursor:
-            _bound_queries(cursor)
-            cursor.execute(
-                """
-                INSERT INTO site_visitors (visitor_id)
-                VALUES (%s)
-                ON CONFLICT (visitor_id) DO NOTHING
-                RETURNING visitor_id
-                """,
-                (visitor_id,),
-            )
-            is_unique_visitor = cursor.fetchone() is not None
-            if not is_unique_visitor:
-                cursor.execute(
-                    """
-                    UPDATE site_visitors
-                    SET last_seen = NOW(), visit_count = visit_count + 1
-                    WHERE visitor_id = %s
-                    """,
-                    (visitor_id,),
-                )
-            cursor.execute(
-                """
-                INSERT INTO site_visit_sessions (session_id, visitor_id)
-                VALUES (%s, %s)
-                ON CONFLICT (session_id) DO NOTHING
-                RETURNING session_id
-                """,
-                (session_id, visitor_id),
-            )
-            is_new_visit = cursor.fetchone() is not None
-            cursor.execute(
-                """
-                INSERT INTO site_visit_stats
-                    (counter_key, total_visits, unique_visitors, updated_at)
-                VALUES ('public', %s, %s, NOW())
-                ON CONFLICT (counter_key) DO UPDATE
-                SET total_visits = site_visit_stats.total_visits
-                        + EXCLUDED.total_visits,
-                    unique_visitors = site_visit_stats.unique_visitors
-                        + EXCLUDED.unique_visitors,
-                    updated_at = NOW()
-                RETURNING total_visits, unique_visitors
-                """,
-                (1 if is_new_visit else 0, 1 if is_unique_visitor else 0),
-            )
-            row = cursor.fetchone()
-    return int(row[0]), int(row[1])
+    for attempt in range(2):
+        try:
+            with closing(_connect()) as connection, connection:
+                with connection.cursor() as cursor:
+                    _bound_queries(cursor)
+                    cursor.execute(
+                        """
+                        INSERT INTO site_visitors (visitor_id)
+                        VALUES (%s)
+                        ON CONFLICT (visitor_id) DO NOTHING
+                        RETURNING visitor_id
+                        """,
+                        (visitor_id,),
+                    )
+                    is_unique_visitor = cursor.fetchone() is not None
+                    if not is_unique_visitor:
+                        cursor.execute(
+                            """
+                            UPDATE site_visitors
+                            SET last_seen = NOW(), visit_count = visit_count + 1
+                            WHERE visitor_id = %s
+                            """,
+                            (visitor_id,),
+                        )
+                    cursor.execute(
+                        """
+                        INSERT INTO site_visit_sessions (session_id, visitor_id)
+                        VALUES (%s, %s)
+                        ON CONFLICT (session_id) DO NOTHING
+                        RETURNING session_id
+                        """,
+                        (session_id, visitor_id),
+                    )
+                    is_new_visit = cursor.fetchone() is not None
+                    cursor.execute(
+                        """
+                        INSERT INTO site_visit_stats
+                            (counter_key, total_visits, unique_visitors, updated_at)
+                        VALUES ('public', %s, %s, NOW())
+                        ON CONFLICT (counter_key) DO UPDATE
+                        SET total_visits = site_visit_stats.total_visits
+                                + EXCLUDED.total_visits,
+                            unique_visitors = site_visit_stats.unique_visitors
+                                + EXCLUDED.unique_visitors,
+                            updated_at = NOW()
+                        RETURNING total_visits, unique_visitors
+                        """,
+                        (1 if is_new_visit else 0, 1 if is_unique_visitor else 0),
+                    )
+                    row = cursor.fetchone()
+            return int(row[0]), int(row[1])
+        except psycopg2.errors.UndefinedTable:
+            if attempt == 0:
+                _ensure_visitor_tables()
+                continue
+            raise
 
 
 @st.fragment(run_every="60s")

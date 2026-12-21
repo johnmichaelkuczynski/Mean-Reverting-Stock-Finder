@@ -107,3 +107,35 @@ render_top10_workspace()
 """, default_timeout=30).run()
         assert not app_locked.exception, app_locked.exception
         assert any(b.label == "Get full access" for b in app_locked.button)
+
+
+def test_top10_falls_back_to_bundled_seed_when_db_and_cache_unavailable(tmp_path, monkeypatch):
+    monkeypatch.setattr(top10_store, "database_url", lambda: None)
+    monkeypatch.setattr(top10_store, "LOCAL_SNAPSHOT_PATH", tmp_path / "missing.json")
+    snap = top10_store.load_top10_snapshot()
+    assert snap is not None
+    assert len(snap["items"]) == 10
+    assert snap["items"][0]["ticker"] == "SOXL"
+
+
+def test_top10_corner_strip_renders_all_ten_tickers_and_respects_access():
+    from streamlit.testing.v1 import AppTest
+
+    app = AppTest.from_string("""
+from top10_workspace import render_top10_corner_strip
+render_top10_corner_strip()
+""", default_timeout=30).run()
+    assert not app.exception, app.exception
+    html = "\n".join(m.value for m in app.markdown)
+    assert "top10-corner-strip" in html
+    assert "Top 10:" in html
+    for sym in ("SOXL", "NFLX", "TQQQ", "TECL", "MEDP"):
+        assert sym in html
+
+    with patch("top10_workspace.has_full_access", return_value=False):
+        app_locked = AppTest.from_string("""
+from top10_workspace import render_top10_corner_strip
+render_top10_corner_strip()
+""", default_timeout=30).run()
+        assert not app_locked.exception, app_locked.exception
+        assert not any("top10-corner-strip" in m.value for m in app_locked.markdown)

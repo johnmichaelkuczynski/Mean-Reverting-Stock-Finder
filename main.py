@@ -6,6 +6,7 @@ from zhi_branding import render_zhi_branding
 from auth import render_google_login
 from ticker_access import resume_ticker_purchase
 from visitor_counter import render_visitor_counter
+from top10_workspace import render_top10_corner_strip
 
 
 st.set_page_config(page_title="Mean Reversion", page_icon="static/favicon.png", layout="wide")
@@ -19,6 +20,7 @@ with branding:
     render_zhi_branding()
 with account:
     render_google_login()
+    render_top10_corner_strip()
 if st.query_params.get("checkout") in {"success", "cancelled"}:
     # Preserve Stripe's optional purchase-return handling; it never gates the app.
     from account_header import _handle_checkout_return

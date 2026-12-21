@@ -30,7 +30,7 @@ class DatabaseConfigTests(unittest.TestCase):
             "DATABASE_URL": "postgresql://default/test",
         }), patch.object(visitor_counter.psycopg2, "connect") as connect:
             visitor_counter._connect()
-            connect.assert_called_once_with("postgresql://custom/test", connect_timeout=4)
+            connect.assert_called_once_with("postgresql://custom/test?sslmode=require", connect_timeout=8)
 
     def test_schwab_token_storage_uses_app_specific_neon_database(self):
         import schwab_token_store

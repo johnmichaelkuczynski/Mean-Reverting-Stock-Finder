@@ -722,6 +722,9 @@ def _render_compare_backtests_section():
         st.session_state[_PAIR_A_INPUT] = "SOXL"
     if _PAIR_B_INPUT not in st.session_state:
         st.session_state[_PAIR_B_INPUT] = "BTC"
+    if _PAIR_ACTIVE not in st.session_state and not st.session_state.get(_PAIR_LOCKED):
+        if can_analyze_ticker(st.session_state[_PAIR_A_INPUT]) and can_analyze_ticker(st.session_state[_PAIR_B_INPUT]):
+            st.session_state[_PAIR_ACTIVE] = (st.session_state[_PAIR_A_INPUT], st.session_state[_PAIR_B_INPUT])
 
     with st.container(border=True, key="cb_compare_backtests_section"):
         st.subheader("Compare backtests")
@@ -972,6 +975,35 @@ def _render_secondary_backtest_and_chart(secondary):
                 f"Inspect the {custom_result['episode_count']} historical buy episodes for {secondary['symbol']} (≥ {custom_pct:.1f}% below mean)"
             ):
                 st.dataframe(custom_result["episodes"], hide_index=True, use_container_width=True)
+
+
+def _render_stacked_charts_juxtaposition(primary, secondary):
+    """Display both compared securities' Mean Reversion charts directly one on top of the other at the bottom of Page 5."""
+    if not primary or not secondary:
+        return
+    st.divider()
+    st.subheader(f"Chart juxtaposition: {primary['symbol']} & {secondary['symbol']}")
+    for hist, date_key, lines_key, chart_key in (
+        (primary, _DATE_INPUT, _SHOW_LINES, "cb_juxtapose_chart_a"),
+        (secondary, _DATE_INPUT_B, _SHOW_LINES_B, "cb_juxtapose_chart_b"),
+    ):
+        last = date.fromisoformat(hist["dates"][-1])
+        end_dt = st.session_state.get(date_key, _default_projection_date(last))
+        if not isinstance(end_dt, date) or end_dt < last:
+            end_dt = _default_projection_date(last)
+        try:
+            model = _cached_channel(hist, end_dt.isoformat())
+        except ValueError:
+            model = _cached_channel(hist, last.isoformat())
+        show_lines = st.session_state.get(lines_key, True)
+        fig = _make_figure(hist, [], model, show_lines=show_lines)
+        fig.update_layout(
+            height=380,
+            title={"text": f"{hist['symbol']} — Mean Reversion channel", "x": 0.01, "font": {"size": 16, "color": "#0f172a"}},
+            margin={"l": 18, "r": 18, "t": 44, "b": 28},
+            legend={"orientation": "h", "y": 1.02, "x": 1.0, "xanchor": "right"},
+        )
+        st.plotly_chart(fig, use_container_width=True, key=chart_key)
 
 
 def render_compare_backtests_workspace():
@@ -1250,3 +1282,5 @@ def render_compare_backtests_workspace():
 
     if st.session_state.get(_PAIR_ACTIVE) and st.session_state.get(_SECONDARY):
         _render_secondary_backtest_and_chart(st.session_state[_SECONDARY])
+        if primary:
+            _render_stacked_charts_juxtaposition(primary, st.session_state[_SECONDARY])

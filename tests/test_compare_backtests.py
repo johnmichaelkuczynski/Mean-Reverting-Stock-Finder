@@ -109,3 +109,4 @@ render_compare_backtests_workspace()
     assert "BACKTESTING: BTC" in html
     subheaders = [s.value for s in app.subheader]
     assert "Backtest a custom oversold percentage (BTC)" in subheaders
+    assert "Chart juxtaposition: SOXL & BTC" in subheaders

@@ -13,6 +13,7 @@ LOG = logging.getLogger(__name__)
 CACHE_ROOT = Path(__file__).with_name(".cache")
 HISTORY_CACHE_DIR = CACHE_ROOT / "top10_history"
 LOCAL_SNAPSHOT_PATH = CACHE_ROOT / "top10_snapshot.json"
+SEED_SNAPSHOT_PATH = Path(__file__).with_name("top10_snapshot_seed.json")
 UNIVERSE_PATH = Path(__file__).with_name("top10_universe.json")
 
 
@@ -85,13 +86,14 @@ def load_top10_snapshot():
         except Exception as exc:
             LOG.warning("Could not read Top 10 snapshot from DB (%s)", type(exc).__name__)
 
-    if LOCAL_SNAPSHOT_PATH.exists():
-        try:
-            payload = json.loads(LOCAL_SNAPSHOT_PATH.read_text(encoding="utf-8"))
-            if isinstance(payload, dict) and "run_date" in payload:
-                return payload
-        except Exception:
-            pass
+    for path in (LOCAL_SNAPSHOT_PATH, SEED_SNAPSHOT_PATH):
+        if path.exists():
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(payload, dict) and "run_date" in payload and payload.get("items"):
+                    return payload
+            except Exception:
+                pass
     return None
 
 

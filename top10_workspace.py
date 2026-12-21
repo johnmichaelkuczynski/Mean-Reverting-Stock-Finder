@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date
+from html import escape
 import streamlit as st
 
 from backtesting_engine import _fmt_signed_pct
@@ -9,6 +10,34 @@ from risk_metrics import format_kelly, format_sharpe, format_volatility
 from stock_chart_api import load_stock_history
 from ticker_access import has_full_access, render_ticker_unlock
 from top10_store import load_top10_snapshot
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _cached_top10_tickers():
+    snap = load_top10_snapshot()
+    if not snap or not snap.get("items"):
+        return []
+    return [str(item.get("ticker") or "").strip().upper() for item in snap["items"][:10] if item.get("ticker")]
+
+
+def render_top10_corner_strip():
+    """Discreetly display the Top 10 tickers in the top-right corner on every page for authorized users."""
+    if not has_full_access():
+        return
+    tickers = _cached_top10_tickers()
+    if not tickers:
+        return
+    items_html = " &middot; ".join(
+        f'<span style="font-weight:700;color:#0f172a;">{escape(sym)}</span>' for sym in tickers
+    )
+    st.markdown(
+        '<div class="top10-corner-strip" aria-label="Top 10 tickers" '
+        'style="text-align:right;font-size:0.78rem;line-height:1.45;color:#64748b;'
+        'margin-top:0.2rem;letter-spacing:0.01em;">'
+        f'<span style="font-weight:650;color:#475569;margin-right:0.3rem;">Top 10:</span>{items_html}'
+        "</div>",
+        unsafe_allow_html=True,
+    )
 
 
 def _default_projection_date(last: date) -> date:

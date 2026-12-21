@@ -1,0 +1,125 @@
+{
+  "items": [
+    {
+      "name": "Direxion Daily Semiconductor Bull 3X Shares",
+      "rank": 1,
+      "ticker": "SOXL",
+      "verdict": "WINNER",
+      "sharpe_1y": 1.000020050865431,
+      "adjusted_1y": 0.9967934232223834,
+      "adjusted_3y": 2.149777926358955,
+      "kelly_fraction": 1.0451995988484803,
+      "pct_below_mean": 57.0,
+      "volatility_ann": 0.9567742390708678
+    },
+    {
+      "name": "Netflix",
+      "rank": 2,
+      "ticker": "NFLX",
+      "verdict": "TRENDING, NOT MEAN-REVERTING",
+      "sharpe_1y": null,
+      "adjusted_1y": 0.9240850231314272,
+      "adjusted_3y": 1.8207789224763076,
+      "kelly_fraction": null,
+      "pct_below_mean": 60.4,
+      "volatility_ann": 0.5459732691166659
+    },
+    {
+      "name": "ProShares UltraPro QQQ",
+      "rank": 3,
+      "ticker": "TQQQ",
+      "verdict": "WINNER",
+      "sharpe_1y": 1.218727995573999,
+      "adjusted_1y": 0.7993178218883465,
+      "adjusted_3y": 2.462276744246928,
+      "kelly_fraction": 1.9560951743527255,
+      "pct_below_mean": 39.5,
+      "volatility_ann": 0.6230412566593431
+    },
+    {
+      "name": "Direxion Daily Technology Bull 3X Shares",
+      "rank": 4,
+      "ticker": "TECL",
+      "verdict": "WINNER",
+      "sharpe_1y": 0.9258364732266269,
+      "adjusted_1y": 0.6733576614791076,
+      "adjusted_3y": 2.4140966332629796,
+      "kelly_fraction": 1.3533793420212599,
+      "pct_below_mean": 41.0,
+      "volatility_ann": 0.6840923638186307
+    },
+    {
+      "name": "Shopify",
+      "rank": 5,
+      "ticker": "SHOP",
+      "verdict": "TRENDING, NOT MEAN-REVERTING",
+      "sharpe_1y": null,
+      "adjusted_1y": 0.5927037351877835,
+      "adjusted_3y": 2.5405739732805546,
+      "kelly_fraction": null,
+      "pct_below_mean": 16.6,
+      "volatility_ann": 0.5902188820107359
+    },
+    {
+      "name": "Medpace",
+      "rank": 6,
+      "ticker": "MEDP",
+      "verdict": "WINNER",
+      "sharpe_1y": 1.1272062672293208,
+      "adjusted_1y": 0.5871069097293523,
+      "adjusted_3y": 1.5129405698378096,
+      "kelly_fraction": 2.322386989244219,
+      "pct_below_mean": 8.3,
+      "volatility_ann": 0.4853653901997405
+    },
+    {
+      "name": "Vertiv",
+      "rank": 7,
+      "ticker": "VRT",
+      "verdict": "TRENDING, NOT MEAN-REVERTING",
+      "sharpe_1y": null,
+      "adjusted_1y": 0.5360863482246921,
+      "adjusted_3y": 2.1178719529523216,
+      "kelly_fraction": null,
+      "pct_below_mean": 19.1,
+      "volatility_ann": 0.5757410430669925
+    },
+    {
+      "name": "Weatherford International",
+      "rank": 8,
+      "ticker": "WFRD",
+      "verdict": "TRENDING, NOT MEAN-REVERTING",
+      "sharpe_1y": null,
+      "adjusted_1y": 0.5172146372828365,
+      "adjusted_3y": null,
+      "kelly_fraction": null,
+      "pct_below_mean": 37.8,
+      "volatility_ann": 0.5273602034053184
+    },
+    {
+      "name": "Paychex",
+      "rank": 9,
+      "ticker": "PAYX",
+      "verdict": "TRENDING, NOT MEAN-REVERTING",
+      "sharpe_1y": null,
+      "adjusted_1y": 0.4892049502606031,
+      "adjusted_3y": 0.8144021982330535,
+      "kelly_fraction": null,
+      "pct_below_mean": 25.9,
+      "volatility_ann": 0.3279130606974386
+    },
+    {
+      "name": "Aptiv",
+      "rank": 10,
+      "ticker": "APTV",
+      "verdict": "TRENDING, NOT MEAN-REVERTING",
+      "sharpe_1y": null,
+      "adjusted_1y": 0.48110058274061024,
+      "adjusted_3y": 0.5221672559958382,
+      "kelly_fraction": null,
+      "pct_below_mean": 60.9,
+      "volatility_ann": 0.3935333097339811
+    }
+  ],
+  "run_date": "2026-12-17"
+}
