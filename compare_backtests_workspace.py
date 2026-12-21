@@ -57,6 +57,14 @@ _PAIR_B_INPUT = "cb_compare_ticker_b"
 _PAIR_ACTIVE = "cb_compare_active_pair"
 _PAIR_ERROR = "cb_compare_error"
 _PAIR_LOCKED = "cb_compare_locked_ticker"
+_SECONDARY = "cb_workspace_secondary"
+_DATE_INPUT_B = "cb_workspace_projection_date_b"
+_VIEW_REVISION_B = "cb_workspace_view_revision_b"
+_CONTROL_ACK_B = "cb_workspace_control_ack_b"
+_CONTROL_ERROR_B = "cb_workspace_control_error_b"
+_SHOW_LINES_B = "cb_workspace_show_trendlines_b"
+_CUSTOM_OVERSOLD_B = "cb_workspace_custom_oversold_pct_b"
+_CUSTOM_SYMBOL_B = "cb_workspace_custom_symbol_b"
 _COLORS = {kind: color for kind, _, color in CHANNELS}
 
 _VERDICT_RANK = {
@@ -151,6 +159,57 @@ def _restore_projection_view():
 
 def _toggle_trendlines():
     st.session_state[_SHOW_LINES] = not st.session_state.get(_SHOW_LINES, True)
+
+
+def _extend_projection_twenty_years_b():
+    secondary = st.session_state.get(_SECONDARY)
+    if secondary:
+        _, maximum = _projection_control_limits(secondary)
+        st.session_state[_DATE_INPUT_B] = maximum
+
+
+def _restore_projection_view_b():
+    secondary = st.session_state.get(_SECONDARY)
+    if secondary:
+        last = date.fromisoformat(secondary["dates"][-1])
+        st.session_state[_DATE_INPUT_B] = _default_projection_date(last)
+        st.session_state[_VIEW_REVISION_B] = st.session_state.get(_VIEW_REVISION_B, 0) + 1
+
+
+def _toggle_trendlines_b():
+    st.session_state[_SHOW_LINES_B] = not st.session_state.get(_SHOW_LINES_B, True)
+
+
+def _apply_chart_control_b(action):
+    if not isinstance(action, dict):
+        return
+    secondary = st.session_state.get(_SECONDARY)
+    action_id = action.get("id")
+    if (
+        not secondary
+        or action.get("symbol") != secondary["symbol"]
+        or not isinstance(action_id, str)
+        or not 0 < len(action_id) <= 160
+        or action_id == st.session_state.get(_CONTROL_ACK_B)
+    ):
+        return
+    kind = action.get("action")
+    if kind not in ("projection", "restore_view"):
+        return
+    st.session_state[_CONTROL_ACK_B] = action_id
+    st.session_state[_CONTROL_ERROR_B] = None
+    if kind == "restore_view":
+        _restore_projection_view_b()
+        return
+    try:
+        selected = date.fromisoformat(action["date"])
+        anchor, maximum = _projection_control_limits(secondary)
+        if not anchor <= selected <= maximum:
+            raise ValueError("Outside the continuous future range")
+    except (KeyError, ValueError, TypeError):
+        st.session_state[_CONTROL_ERROR_B] = "Choose a future date between now and 20 years ahead."
+        return
+    st.session_state[_DATE_INPUT_B] = selected
 
 
 def _apply_chart_control(action):
@@ -415,7 +474,7 @@ def _cached_future_figure(primary, comparisons, end_date, show_lines):
     return _make_figure(primary, comparisons, model, show_lines=show_lines).to_plotly_json()
 
 
-def _future_control_payload(primary, comparisons, show_lines):
+def _future_control_payload(primary, comparisons, show_lines, *, ack_key=_CONTROL_ACK, err_key=_CONTROL_ERROR):
     if not primary:
         return None, None
     anchor, maximum = _projection_control_limits(primary)
@@ -425,8 +484,8 @@ def _future_control_payload(primary, comparisons, show_lines):
         "default_date": _default_projection_date(
             date.fromisoformat(primary["dates"][-1])
         ).isoformat(),
-        "acknowledged_action_id": st.session_state.get(_CONTROL_ACK),
-        "error": st.session_state.get(_CONTROL_ERROR),
+        "acknowledged_action_id": st.session_state.get(ack_key),
+        "error": st.session_state.get(err_key),
     }
     try:
         future_figure = _cached_future_figure(primary, comparisons, maximum.isoformat(), show_lines)
@@ -715,6 +774,22 @@ def _render_compare_backtests_section():
                     hist_b = _load_history(sym_b)
                     snap_a = build_ticker_comparison_snapshot(hist_a)
                     snap_b = build_ticker_comparison_snapshot(hist_b)
+                if submitted:
+                    cur_primary = st.session_state.get(_PRIMARY)
+                    if not cur_primary or cur_primary.get("symbol") != hist_a["symbol"]:
+                        st.session_state[_PRIMARY] = hist_a
+                        st.session_state[_REMOVED] = False
+                        st.session_state[_TOP_PRIMARY_INPUT] = hist_a["symbol"]
+                        st.session_state[_DATE_INPUT] = _default_projection_date(
+                            date.fromisoformat(hist_a["dates"][-1])
+                        )
+                        st.session_state[_ERROR] = None
+                cur_secondary = st.session_state.get(_SECONDARY)
+                if not cur_secondary or cur_secondary.get("symbol") != hist_b["symbol"]:
+                    st.session_state[_SECONDARY] = hist_b
+                    st.session_state[_DATE_INPUT_B] = _default_projection_date(
+                        date.fromisoformat(hist_b["dates"][-1])
+                    )
                 st.markdown(
                     render_compare_backtests_table_html(snap_a, snap_b),
                     unsafe_allow_html=True,
@@ -725,9 +800,183 @@ def _render_compare_backtests_section():
                 st.error("Could not load price history for one of those tickers.")
 
 
+def _render_secondary_backtest_and_chart(secondary):
+    """Render dedicated Backtesting tables + Mean Reversion chart for the compared security (Ticker B)."""
+    if not secondary:
+        return
+    st.divider()
+    last = date.fromisoformat(secondary["dates"][-1])
+    suggested = _default_projection_date(last)
+    value = st.session_state.get(_DATE_INPUT_B, suggested)
+    if not isinstance(value, date) or value < last:
+        value = suggested
+    st.session_state[_DATE_INPUT_B] = value
+    try:
+        model = _cached_channel(secondary, value.isoformat())
+    except ValueError:
+        value = last
+        st.session_state[_DATE_INPUT_B] = value
+        model = _cached_channel(secondary, value.isoformat())
+    selected = value
+    rows = channel_readout(model, selected) if model.get("has_mean") else []
+    _, current_gap, _ = chart_position(secondary, model, last)
+    adf_pvalue = _cached_adf_pvalue(secondary)
+
+    if current_gap is not None:
+        symbol = escape(str(secondary["symbol"]))
+        company = escape(str(_cached_company_name(secondary["symbol"])))
+        quote = _current_quote(str(secondary["symbol"]))
+        price_text, price_time = headline_price(secondary, quote)
+        day_change, day_context = headline_day_change(secondary, quote)
+        if current_gap < 0:
+            position_line = f"Currently {abs(current_gap):.1f}% BELOW its mean trendline"
+            position_color = "#166534"
+        elif current_gap > 0:
+            position_line = f"Currently {abs(current_gap):.1f}% ABOVE its mean trendline (not currently oversold)"
+            position_color = "#991b1b"
+        else:
+            position_line = "Currently ON its mean trendline"
+            position_color = "#334155"
+
+        st.markdown(
+            f"""
+            <section class="bt-hero" aria-label="Compared security oversold status">
+              <div class="bt-ticker">BACKTESTING: {symbol}</div>
+              <div class="bt-meta">{company}</div>
+              <div class="bt-price">{escape(price_text)} · {escape(day_change)}</div>
+              <div class="bt-meta">{escape(price_time)} · {escape(day_context)}</div>
+              <div class="bt-position" style="color:{position_color};">{escape(position_line)}</div>
+            </section>
+            """,
+            unsafe_allow_html=True,
+        )
+        if current_gap < 0:
+            oversold_now = round(abs(float(current_gap)), 1)
+            top_result = _cached_oversold_backtest(secondary, oversold_now)
+            st.markdown(
+                render_backtest_readout_html(
+                    top_result,
+                    f"Historical profit when bought at least {oversold_now:.1f}% below the mean trendline",
+                ),
+                unsafe_allow_html=True,
+            )
+            adj_top_html = render_reversion_adjusted_html(top_result, adf_pvalue, prices=secondary["prices"])
+            if adj_top_html:
+                st.markdown(adj_top_html, unsafe_allow_html=True)
+            else:
+                st.markdown(
+                    render_risk_metrics_table_html(compute_risk_metrics(secondary["prices"], None)),
+                    unsafe_allow_html=True,
+                )
+            if top_result.get("episodes"):
+                with st.expander(
+                    f"Inspect the {top_result['episode_count']} historical buy episodes for {secondary['symbol']} (≥ {oversold_now:.1f}% below mean)"
+                ):
+                    st.dataframe(top_result["episodes"], hide_index=True, use_container_width=True)
+        else:
+            st.caption(
+                f"{secondary['symbol']} is currently above its mean trendline. "
+                "Use the custom oversold box below the chart to backtest any % below the mean."
+            )
+            st.markdown(
+                render_risk_metrics_table_html(compute_risk_metrics(secondary["prices"], None)),
+                unsafe_allow_html=True,
+            )
+
+    show_lines = st.session_state.get(_SHOW_LINES_B, True)
+    c1, c2, c3, c4 = st.columns([3.2, 1.3, 1.4, 1.6], vertical_alignment="bottom")
+    c1.date_input(
+        "Projection and readout date",
+        min_value=date.fromisoformat(secondary["dates"][-1]),
+        max_value=date.max,
+        key=_DATE_INPUT_B,
+        help="Extend the three straight trend lines to your chosen future date.",
+    )
+    c2.button(
+        "Extend 20 years",
+        key="cb_extend_twenty_years_b",
+        on_click=_extend_projection_twenty_years_b,
+        use_container_width=True,
+    )
+    c3.button(
+        "Restore 3-year view",
+        key="cb_restore_projection_view_b",
+        on_click=_restore_projection_view_b,
+        use_container_width=True,
+    )
+    c4.button(
+        "Hide three trendlines" if show_lines else "Draw all three trendlines",
+        key="cb_toggle_three_lines_b",
+        on_click=_toggle_trendlines_b,
+        use_container_width=True,
+    )
+
+    figure = _make_figure(secondary, [], model, show_lines=show_lines)
+    figure.update_layout(
+        uirevision=(
+            f"cb_b:{secondary['symbol']}:{selected}:{show_lines}:"
+            f"{st.session_state.get(_VIEW_REVISION_B, 0)}"
+        ),
+    )
+    future_figure, future_controls = _future_control_payload(
+        secondary, [], show_lines, ack_key=_CONTROL_ACK_B, err_key=_CONTROL_ERROR_B
+    )
+    render_channel_chart(
+        figure,
+        secondary,
+        model,
+        rows if show_lines else [],
+        selected,
+        future_figure=future_figure,
+        future_controls=future_controls,
+        on_action=_apply_chart_control_b,
+        key_prefix="compare_backtests_workspace_b",
+    )
+    st.caption(
+        f"{secondary['symbol']} · adjusted daily close · through {secondary.get('through', '—')}"
+    )
+
+    if st.session_state.get(_CUSTOM_SYMBOL_B) != secondary["symbol"]:
+        st.session_state[_CUSTOM_SYMBOL_B] = secondary["symbol"]
+        default_pct = round(abs(float(current_gap)), 1) if (current_gap is not None and current_gap < 0) else 30.0
+        st.session_state[_CUSTOM_OVERSOLD_B] = max(1.0, min(95.0, default_pct))
+
+    with st.container(border=True, key="cb_custom_oversold_box_b"):
+        st.subheader(f"Backtest a custom oversold percentage ({secondary['symbol']})")
+        custom_pct = st.number_input(
+            f"Enter % below the mean trendline for {secondary['symbol']} (e.g. 30, 50, 65)",
+            min_value=1.0,
+            max_value=95.0,
+            step=1.0,
+            format="%.1f",
+            key=_CUSTOM_OVERSOLD_B,
+        )
+        custom_result = _cached_oversold_backtest(secondary, round(float(custom_pct), 1))
+        st.markdown(
+            render_backtest_readout_html(
+                custom_result,
+                f"Historical profit when {secondary['symbol']} was bought at least {custom_pct:.1f}% below its mean",
+            ),
+            unsafe_allow_html=True,
+        )
+        adj_custom_html = render_reversion_adjusted_html(custom_result, adf_pvalue, prices=secondary["prices"])
+        if adj_custom_html:
+            st.markdown(adj_custom_html, unsafe_allow_html=True)
+        else:
+            st.markdown(
+                render_risk_metrics_table_html(compute_risk_metrics(secondary["prices"], None)),
+                unsafe_allow_html=True,
+            )
+        if custom_result.get("episodes"):
+            with st.expander(
+                f"Inspect the {custom_result['episode_count']} historical buy episodes for {secondary['symbol']} (≥ {custom_pct:.1f}% below mean)"
+            ):
+                st.dataframe(custom_result["episodes"], hide_index=True, use_container_width=True)
+
+
 def render_compare_backtests_workspace():
     """Render Page 5: Compare Backtests (exact clone of Page 4 + Compare backtests section)."""
-    for key, initial in ((_COMPARISONS, []), (_ERROR, None), (_SHOW_LINES, True)):
+    for key, initial in ((_COMPARISONS, []), (_ERROR, None), (_SHOW_LINES, True), (_SHOW_LINES_B, True)):
         if key not in st.session_state:
             st.session_state[key] = initial
 
@@ -998,3 +1247,6 @@ def render_compare_backtests_workspace():
     else:
         st.info("No stock selected. Enter a ticker above or restore the SOXL example.")
         st.button("Show SOXL example", on_click=_restore_default, key="cb_restore_default", type="primary")
+
+    if st.session_state.get(_PAIR_ACTIVE) and st.session_state.get(_SECONDARY):
+        _render_secondary_backtest_and_chart(st.session_state[_SECONDARY])

@@ -104,3 +104,8 @@ render_compare_backtests_workspace()
     assert "Sharpe (1Y)" in html
     assert "Kelly fraction" in html
     assert "<strong>" in html
+    # Both securities get dedicated Backtesting readouts + custom oversold boxes
+    assert "BACKTESTING: SOXL" in html
+    assert "BACKTESTING: BTC" in html
+    subheaders = [s.value for s in app.subheader]
+    assert "Backtest a custom oversold percentage (BTC)" in subheaders
