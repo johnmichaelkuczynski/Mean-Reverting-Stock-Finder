@@ -135,6 +135,10 @@ class Gateway(tornado.web.RequestHandler):
         if self.request.path == "/_stcore/health" and not ready:
             self.finish("ok")
             return
+        host = (self.request.headers.get("X-Forwarded-Host") or self.request.host or "").split(",")[0].strip().lower()
+        if host == "www.meanreversion.xyz":
+            self.redirect("https://meanreversion.xyz" + self.request.uri, permanent=True)
+            return
         # Existing preview tabs request this while Streamlit restarts. An
         # immediate 503 can strand the browser's bootstrap/reconnect sequence.
         if self.request.path == "/_stcore/host-config" and not ready:

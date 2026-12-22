@@ -1,4 +1,5 @@
 anthropic==0.84.0
+Authlib==1.7.2
 numpy==2.4.3
 openai==2.44.0
 pandas==2.3.3
