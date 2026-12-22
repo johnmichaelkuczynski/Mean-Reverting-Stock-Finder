@@ -55,11 +55,14 @@ def _harden_oauth_callback():
             _LOG.warning("Google OAuth callback config sync skipped (%s)", type(cfg_exc).__name__)
 
         try:
+            if not self.application.settings.get("cookie_secret") and os.environ.get("SESSION_SECRET"):
+                self.application.settings["cookie_secret"] = os.environ["SESSION_SECRET"]
             await original_get(self)
         except Exception as exc:
-            raw_err = str(getattr(exc, "error", "") or type(exc).__name__).lower()
-            safe_code = re.sub(r"[^a-z0-9_-]+", "_", raw_err).strip("_")[:48] or "oauth_failed"
-            _LOG.warning("Google OAuth callback failed (%s: %s)", type(exc).__name__, safe_code)
+            exc_name = re.sub(r"[^A-Za-z0-9_-]+", "", type(exc).__name__)[:32] or "Error"
+            oauth_err = re.sub(r"[^a-z0-9_-]+", "_", str(getattr(exc, "error", "") or "").lower()).strip("_")[:32]
+            safe_code = f"{exc_name}:{oauth_err}" if oauth_err else exc_name
+            _LOG.warning("Google OAuth callback failed (%s)", safe_code)
             if not self._finished:
                 try:
                     self.clear_auth_cookie()

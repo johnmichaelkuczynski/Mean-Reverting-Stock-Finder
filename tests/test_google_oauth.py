@@ -126,4 +126,4 @@ def test_oauth_callback_redirects_gracefully_instead_of_500():
         handler.request.protocol = "http"
         handler.request.host = "127.0.0.1:8501"
         asyncio.run(streamlit_backend.AuthCallbackHandler.get(handler))
-        handler.redirect.assert_called_once_with("/?auth_error=invalid_grant")
+        handler.redirect.assert_called_once_with("/?auth_error=OAuthError%3Ainvalid_grant")

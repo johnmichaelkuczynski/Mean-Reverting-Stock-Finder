@@ -80,22 +80,27 @@ def render_google_login():
         st.caption("Google sign-in is unavailable. App access requires Google sign-in.")
         return
     if st.user.is_logged_in:
+        st.session_state.pop("_last_auth_error", None)
         st.caption(f"Signed in as {st.user.get('name') or 'Google user'}")
         if st.button("Sign out", key="google_logout", width="stretch"):
             st.session_state.clear()
             st.logout()
     elif st.button("Sign in with Google", key="google_login", width="stretch"):
+        st.session_state.pop("_last_auth_error", None)
         try:
             st.login("google")
         except Exception:
             st.info("Google sign-in could not start. Please try again.")
     auth_error = st.query_params.get("auth_error")
-    if auth_error and not st.user.is_logged_in:
-        if str(auth_error) == "redirect_uri_mismatch":
-            st.caption("Google sign-in redirect URI is not authorized for this domain.")
-        else:
-            st.caption("Google sign-in did not complete — please click Sign in with Google to try again.")
+    if auth_error:
+        st.session_state["_last_auth_error"] = str(auth_error)
         try:
             st.query_params.pop("auth_error", None)
         except Exception:
             pass
+    last_err = st.session_state.get("_last_auth_error")
+    if last_err and not st.user.is_logged_in:
+        if "redirect_uri_mismatch" in str(last_err):
+            st.caption(f"Google sign-in redirect URI is not authorized for this domain ({last_err}).")
+        else:
+            st.caption(f"Google sign-in did not complete ({last_err}) — please click Sign in with Google to try again.")
