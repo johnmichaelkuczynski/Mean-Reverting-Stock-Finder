@@ -105,3 +105,25 @@ def test_configuration_errors_do_not_expose_secrets(st, configure):
     render_google_login()
     st.login.assert_not_called()
     assert "DO_NOT_DISPLAY" not in str(st.caption.call_args)
+
+
+def test_oauth_callback_redirects_gracefully_instead_of_500():
+    import asyncio
+    from unittest.mock import MagicMock
+    from authlib.integrations.base_client.errors import OAuthError
+    import streamlit_backend
+
+    streamlit_backend._OAUTH_CALLBACK_HARDENED = False
+
+    async def boom(self):
+        raise OAuthError(error="invalid_grant", description="token expired")
+
+    with patch.object(streamlit_backend.AuthCallbackHandler, "get", boom):
+        streamlit_backend._harden_oauth_callback()
+        handler = MagicMock()
+        handler._finished = False
+        handler.request.headers = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "meanreversion.xyz"}
+        handler.request.protocol = "http"
+        handler.request.host = "127.0.0.1:8501"
+        asyncio.run(streamlit_backend.AuthCallbackHandler.get(handler))
+        handler.redirect.assert_called_once_with("/?auth_error=invalid_grant")

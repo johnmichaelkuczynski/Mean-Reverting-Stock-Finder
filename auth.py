@@ -89,3 +89,13 @@ def render_google_login():
             st.login("google")
         except Exception:
             st.info("Google sign-in could not start. Please try again.")
+    auth_error = st.query_params.get("auth_error")
+    if auth_error and not st.user.is_logged_in:
+        if str(auth_error) == "redirect_uri_mismatch":
+            st.caption("Google sign-in redirect URI is not authorized for this domain.")
+        else:
+            st.caption("Google sign-in did not complete — please click Sign in with Google to try again.")
+        try:
+            st.query_params.pop("auth_error", None)
+        except Exception:
+            pass
