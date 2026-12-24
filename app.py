@@ -13,7 +13,7 @@ if not has_full_access():
 import streamlit.components.v1 as components
 import pandas as pd
 import numpy as np
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from dateutil.relativedelta import relativedelta
 from chart_payload import clean_chart_points, normalize_overlay
 from data_providers import get_custom_benchmark_history, normalize_eodhd_symbol
@@ -105,6 +105,13 @@ def fetch_soxl_data():
     st.session_state["_market_state"] = saved
     return pd.DataFrame({"Close": saved["history"]["prices"]},
                         index=pd.to_datetime(saved["history"]["dates"]))
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def fetch_soxl_daily_closes():
+    """The same adjusted daily closes the Backtesting page reads."""
+    from stock_chart_api import load_stock_history
+    return load_stock_history("SOXL", start_date="1900-01-01", tiingo_only=True)
 
 
 def fetch_soxl_quote():
@@ -241,13 +248,21 @@ def _background_update_diagnostics(saved):
     render_diagnostics(saved, latest=load_state())
 
 
+signal_closes = None
+try:
+    _daily = fetch_soxl_daily_closes()
+    signal_closes = pd.DataFrame({"Close": _daily["prices"]}, index=pd.to_datetime(_daily["dates"]))
+except Exception:
+    pass  # The chart section reports the fallback to saved history.
+
+
 def _render_summary_below_chart():
     render_market_snapshot(data, quote=quote, saved=saved_market)
 
 
 primary_chart_slot = render_landing_signal(
     data, saved=saved_market["signal"], quote=quote,
-    after_chart=_render_summary_below_chart,
+    after_chart=_render_summary_below_chart, mean_closes=signal_closes,
 )
 
 
@@ -352,6 +367,19 @@ with tab_chart:
 
     future_end = (datetime.now() + relativedelta(years=1)).strftime("%Y-%m-%d")
     dates_list, prices_list = clean_chart_points(data.index, data["Close"])
+    mean_trend = None
+    try:
+        from mean_reversion_channels import fit_channel
+        from mean_reversion_readout import chart_position
+        closes = fetch_soxl_daily_closes()
+        model = fit_channel(closes)
+        day, gap, _ = chart_position(closes, model, date.fromisoformat(closes["dates"][-1]))
+        dates_list, prices_list = closes["dates"], closes["prices"]
+        mean_trend = {"origin": model["origin"], "slope": model["slope"],
+                      "intercepts": model["intercepts"], "gap": gap, "day": day,
+                      "close": closes["prices"][-1]}
+    except Exception:
+        st.caption("Latest daily closes are unavailable; the chart is showing saved history.")
 
     # Keep all saved series in the browser so visibility never requires a rerun.
     def _prepare_chart_overlay(symbol, loader):
@@ -407,6 +435,7 @@ with tab_chart:
     result = render_primary_chart(
         dates=dates_list,
         prices=prices_list,
+        mean_trend=mean_trend,
         qqq_dates=qqq_dates_list,
         qqq_prices=qqq_prices_list,
         qqq_actual=qqq_actual_list,

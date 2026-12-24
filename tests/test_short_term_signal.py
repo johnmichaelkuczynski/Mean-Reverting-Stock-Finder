@@ -16,6 +16,9 @@ class ShortTermSignalTests(unittest.TestCase):
         self.closes = pd.Series(
             30 * np.exp(np.cumsum(np.sin(np.arange(600) / 7) * .025 + .001)),
             index=pd.bdate_range("2017-01-02", periods=600))
+        warmup = patch("mean_trend.DEFAULT_WARMUP_YEARS", 0)
+        warmup.start()
+        self.addCleanup(warmup.stop)
 
     def test_features_and_rule_matches_do_not_change_with_future_prices(self):
         before = features(self.closes.iloc[:300])
@@ -24,11 +27,6 @@ class ShortTermSignalTests(unittest.TestCase):
         for rule in CANDIDATES:
             self.assertLessEqual(len(rule["conditions"]), 3)
             pd.testing.assert_series_equal(rule_mask(before, rule), rule_mask(after, rule).iloc[:300])
-
-    def test_composite_feature_matches_existing_reconstruction(self):
-        history = build_rating_history(self.closes)
-        np.testing.assert_allclose(features(self.closes)["percentile"],
-                                   history["Percentile"], equal_nan=True, atol=1e-10)
 
     def test_freezing_passes_only_training_data_to_candidate_evaluation(self):
         with patch("short_term_signal.candidate_history") as history, patch(

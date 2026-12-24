@@ -26,6 +26,14 @@ def walk_forward_pct_deviations(history):
 
     Uses only data available up to each trading day (zero lookahead).
     """
+    dates, prices, t, slope, intercept = walk_forward_fit(history)
+    with np.errstate(invalid="ignore"):
+        pct_dev = np.expm1(np.log(prices) - (intercept + slope * t)) * 100.0
+    return dates, prices, pct_dev
+
+
+def walk_forward_fit(history):
+    """The weighted mean line as fitted on each trading day."""
     prices = np.asarray(history["prices"], dtype=float)
     dates = pd.DatetimeIndex(
         pd.to_datetime(history["dates"], utc=True)
@@ -56,9 +64,7 @@ def walk_forward_pct_deviations(history):
     with np.errstate(divide="ignore", invalid="ignore"):
         slope = np.where(var_t > 1e-18, cov_ty / var_t, np.nan)
         intercept = mean_y - slope * mean_t
-        fitted = intercept + slope * t
-        pct_dev = np.expm1(y - fitted) * 100.0
-    return dates, prices, pct_dev
+    return dates, prices, t, slope, intercept
 
 
 def _cluster_episodes(indices, gap_days=DEFAULT_EPISODE_GAP_DAYS):

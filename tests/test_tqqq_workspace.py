@@ -212,6 +212,9 @@ def test_complete_page_renders_with_real_tqqq_snapshot_and_keeps_soxl_drawings(m
                         "fetch_live_quote", lambda: saved["quote"])
     monkeypatch.setattr(clone.engine_module("benchmark_quotes"),
                         "read_quotes", lambda *args: {})
+    # The chart's daily closes come from the price feed; keep the test offline.
+    monkeypatch.setattr(clone.engine_module("stock_chart_api"), "load_stock_history",
+                        lambda *args, **kwargs: {"symbol": "TQQQ", **saved["history"]})
     script = """
 import streamlit as st
 from tqqq_workspace import render_page

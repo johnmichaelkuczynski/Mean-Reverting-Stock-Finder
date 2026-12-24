@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -8,13 +9,10 @@ from daily_signal_scorecard import (
     build_rating_history,
     summarize_ratings,
 )
-from landing_signal import (
-    TIMEFRAMES,
-    TIMEFRAME_WEIGHTS,
-    composite_signal,
-    compute_timeframe_readings,
-    display_signal_label,
-)
+from landing_signal import TIMEFRAMES, TIMEFRAME_WEIGHTS, display_signal_label
+from mean_reversion_channels import fit_channel
+from mean_reversion_readout import chart_position
+from mean_trend import mean_percentiles
 
 
 def _closes(values, start="2020-01-02"):
@@ -55,6 +53,12 @@ def _manual_history(ratings, returns, horizon=5):
 
 
 class DailySignalScorecardTests(unittest.TestCase):
+    def setUp(self):
+        # Outcome mechanics use tiny series; skip the two-year warmup for them.
+        warmup = patch("mean_trend.DEFAULT_WARMUP_YEARS", 0)
+        warmup.start()
+        self.addCleanup(warmup.stop)
+
     def test_output_interface_and_empty_bad_data(self):
         empty = build_rating_history(pd.Series(dtype=float), horizon=5)
         self.assertEqual(empty.columns.tolist(), list(HISTORY_COLUMNS))
@@ -85,32 +89,21 @@ class DailySignalScorecardTests(unittest.TestCase):
         )
         self.assertEqual(history.loc["2020-01-02", "Rating close"], 2.0)
 
-    def test_prefix_ratings_match_landing_formula_for_early_and_full_windows(self):
-        closes = _closes(
-            [10, 13, 11, 17, 14, 22, 9, 18, 24, 20, 29, 16, 31, 12, 34]
-        )
+    def test_past_ratings_equal_the_backtesting_mean_readout_for_that_day(self):
+        closes = _closes(30 + np.sin(np.arange(700) / 20) * 9 + np.arange(700) / 50)
         history = build_rating_history(closes, horizon=5)
-        for position, date in enumerate(closes.index):
-            prefix = closes.iloc[: position + 1]
-            readings, _ = compute_timeframe_readings(
-                pd.DataFrame({"Close": prefix}),
-                now=pd.Timestamp("2030-01-01").to_pydatetime(),
-            )
-            expected = composite_signal(readings)
-            actual = history.loc[date]
-            if np.isnan(expected["percentile"]):
-                self.assertTrue(np.isnan(actual["Percentile"]))
-                self.assertEqual(actual["Rating"], "INSUFFICIENT HISTORY")
-            else:
-                self.assertAlmostEqual(
-                    actual["Percentile"], expected["percentile"], places=12
-                )
-                self.assertEqual(
-                    actual["Rating"], display_signal_label(expected["signal"])
-                )
+        for position in (30, 400, 699):
+            prefix = closes.iloc[:position + 1]
+            data = {"symbol": "X", "dates": list(prefix.index.strftime("%Y-%m-%d")),
+                    "prices": prefix.tolist()}
+            _, gap, percentile = chart_position(
+                data, fit_channel(data), prefix.index[-1].date())
+            self.assertAlmostEqual(history["Percentile"].iloc[position], percentile)
+            self.assertAlmostEqual(mean_percentiles(closes)["gap"].iloc[position], gap)
 
-    def test_constant_history_is_unavailable(self):
-        history = build_rating_history(_closes([10.0] * 20), horizon=5)
+    def test_under_two_years_of_history_is_unavailable(self):
+        with patch("mean_trend.DEFAULT_WARMUP_YEARS", 2):
+            history = build_rating_history(_closes([10.0] * 20), horizon=5)
         self.assertTrue(history["Percentile"].isna().all())
         self.assertEqual(set(history["Rating"]), {"INSUFFICIENT HISTORY"})
         self.assertTrue((history["Status"] == "Insufficient history").all())

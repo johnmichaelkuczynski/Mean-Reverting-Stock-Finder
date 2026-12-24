@@ -136,7 +136,7 @@ class LandingSignalTests(unittest.TestCase):
         bands = rating_bands()
         self.assertEqual([band["width"] for band in bands], [22.5, 32.5, 10, 20, 15])
         self.assertEqual(sum(band["width"] for band in bands), 100)
-        card = _signal_card(5, "STRONG BUY", "2026-10-20")
+        card = _signal_card(5, "STRONG BUY", -50.0)
         self.assertIn("6–12 MONTH OUTLOOK", card)
         self.assertIn("a buy-side reading for a 6–12 month hold", card)
         self.assertNotIn("Composite historical-range percentile", card)
@@ -154,7 +154,7 @@ class LandingSignalTests(unittest.TestCase):
         self.assertIn("SELL: 85% through 100% (inclusive)", prose)
 
         with patch.dict(RATING_THRESHOLDS, buy_max=4, possible_buy_max=14):
-            changed_card = _signal_card(5, "BUY", "2026-10-20")
+            changed_card = _signal_card(5, "BUY", -50.0)
             self.assertIn(
                 "width:51%", changed_card
             )
@@ -180,6 +180,8 @@ class LandingSignalTests(unittest.TestCase):
             }),
             patch("landing_signal.compute_timeframe_readings", return_value=(readings, closes)),
             patch("landing_signal.st") as streamlit,
+            patch("mean_trend.mean_percentiles", return_value=pd.DataFrame(
+                {"gap": [-50.0], "percentile": [5.0]})),
         ):
             streamlit.columns.return_value = (nullcontext(), nullcontext())
             render_landing_signal(None)

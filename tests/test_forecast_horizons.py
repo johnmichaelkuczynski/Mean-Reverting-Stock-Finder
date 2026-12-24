@@ -5,6 +5,14 @@ import pandas as pd
 import pytest
 
 from forecast_horizons import earliest_historical_outlook
+from short_term_signal import features
+
+
+@pytest.fixture(autouse=True)
+def simple_percentiles():
+    """These tests cover outcome scheduling, not the rating formula."""
+    with patch("forecast_horizons.mean_percentiles", features):
+        yield
 
 
 def series(values):
@@ -35,7 +43,7 @@ def test_common_schedule_is_selected_before_filtering_by_current_rating():
     percentiles = np.where(np.arange(401) % 2, 100., 10.)
     percentiles[0] = np.nan
     frame = pd.DataFrame({"percentile": percentiles}, index=closes.index)
-    with patch("forecast_horizons.features", return_value=frame):
+    with patch("forecast_horizons.mean_percentiles", side_effect=lambda closes: frame):
         result = earliest_historical_outlook(closes)
     assert result["rating"] == "BUY"
     assert result["candidates"][0]["observations"] == 0

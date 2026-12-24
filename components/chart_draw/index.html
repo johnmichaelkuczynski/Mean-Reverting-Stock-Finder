@@ -1169,6 +1169,9 @@ function updateMarketSummary() {
 function soxlMarketTrace() {
   var dates = [], prices = [], details = [];
   var points = marketFeed ? marketFeed.points : [];
+  // An old intraday feed must not cut off newer daily closes.
+  var lastClose = chartData.dates.length ? chartData.dates[chartData.dates.length - 1].slice(0, 10) : '';
+  if (points.length && points[points.length - 1].date.slice(0, 10) < lastClose) points = [];
   var firstDay = points.length ? points[0].date.slice(0, 10) : null;
   chartData.dates.forEach(function(date, index) {
     if (!firstDay || date.slice(0, 10) < firstDay) {
@@ -1186,6 +1189,19 @@ function soxlMarketTrace() {
     details.push([point.session, point.date + ' ET']);
     prior = point;
   });
+  // The line ends at the current live price.
+  var quote = latestMarketQuote;
+  if (quote) {
+    var parts = {};
+    new Intl.DateTimeFormat('en-CA', {timeZone:'America/New_York', year:'numeric', month:'2-digit',
+      day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'})
+      .formatToParts(new Date(quote.observed_at)).forEach(function(part) { parts[part.type] = part.value; });
+    var day = parts.year + '-' + parts.month + '-' + parts.day;
+    var stamp = day + ' ' + parts.hour + ':' + parts.minute + ':' + parts.second;
+    if (prior ? Date.parse(quote.observed_at) >= Date.parse(prior.time) : day >= lastClose) {
+      dates.push(stamp); prices.push(quote.price); details.push([quote.session, stamp + ' ET']);
+    }
+  }
   return {x: dates, y: prices, customdata: details};
 }
 
@@ -1256,6 +1272,7 @@ window.addEventListener("message", function(event) {
     chartData = {
       dates: args.dates,
       prices: args.prices,
+      mean_trend: args.mean_trend || null,
       qqq_dates: args.qqq_dates || [],
       qqq_prices: args.qqq_prices || [],
       qqq_actual: args.qqq_actual || [],
@@ -1744,6 +1761,16 @@ function addAutomaticChannelLine(kind, previewOnly) {
   var endValue = intercept + slope * ((endMs - origin) / dayMs);
   var startPrice = scaleMode === 'log' ? Math.pow(10, startValue) : startValue;
   var endPrice = scaleMode === 'log' ? Math.pow(10, endValue) : endValue;
+  // Full history uses the Backtesting page's mean trendline and channels.
+  var trend = !selectedRange && scaleMode === 'log' ? chartData.mean_trend : null;
+  if (trend) {
+    var trendPrice = function(ms) {
+      var years = (ms - Date.parse(trend.origin)) / (365.25 * dayMs);
+      return Math.exp(trend.intercepts[kind] + trend.slope * years);
+    };
+    startPrice = trendPrice(startMs);
+    endPrice = trendPrice(endMs);
+  }
   if (!Number.isFinite(startPrice) || !Number.isFinite(endPrice) ||
       startPrice <= 0 || endPrice <= 0) {
     announce('That SOXL range does not produce a valid channel line.');
@@ -1771,6 +1798,9 @@ function addAutomaticChannelLine(kind, previewOnly) {
     color: colors[kind],
     automaticType: kind
   };
+  if (trend && kind === 'median') {
+    generated.meanGap = {gap: trend.gap, close: trend.close, day: trend.day};
+  }
   if (previewOnly) return generated;
   saveUndoState();
   lines.push(generated);
@@ -3012,6 +3042,11 @@ function renderLineReadouts() {
       + '<span class="line-dot" style="background:' + color + '"></span>'
       + '<span>' + lineName + ': ' + ln.x1 + ' ($' + ln.y1.toFixed(2) + ') \u2192 ' + ln.x2 + ' ($' + ln.y2.toFixed(2) + ')</span>'
       + '</div>';
+    if (ln.meanGap) {
+      html += '<div class="line-row"><strong>Currently ' + Math.abs(ln.meanGap.gap).toFixed(1) + '% '
+        + (ln.meanGap.gap < 0 ? 'BELOW' : 'ABOVE') + ' its mean trendline</strong>&nbsp;(close $'
+        + ln.meanGap.close.toFixed(2) + ', ' + ln.meanGap.day + ')</div>';
+    }
   }
   el.innerHTML = html;
   if (channelDateReadoutActive) showChannelPricesForDate();

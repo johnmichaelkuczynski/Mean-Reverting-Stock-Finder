@@ -60,9 +60,25 @@ def refresh_chart_market_feed():
                 "error": "Price update unavailable — retaining the last chart prices."}
 
 
+@st.cache_data(ttl=60, show_spinner=False)
+def fetch_missing_quotes(symbols):
+    """Direct quotes for benchmarks the database has not supplied."""
+    from concurrent.futures import ThreadPoolExecutor
+    from benchmark_quotes import fetch_quote
+
+    def one(symbol):
+        try:
+            return symbol, fetch_quote(symbol)
+        except Exception:
+            return symbol, None
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return {symbol: quote for symbol, quote in pool.map(one, symbols) if quote}
+
+
 def fetch_chart_market_feed():
     from market_state_store import load_state
-    from benchmark_quotes import read_quotes
+    from benchmark_quotes import SYMBOLS, read_quotes
     saved = load_state()
     payload = dict(saved.get("market_feed", {})) if saved else {"points": [], "error": "Background refresh pending"}
     from tiingo_market_data import TiingoError
@@ -71,7 +87,11 @@ def fetch_chart_market_feed():
     except (TiingoError, OSError):
         payload["quote"] = None
         payload["error"] = "Current price unavailable."
-    payload["benchmark_quotes"] = read_quotes(st.session_state.get("custom_benchmark"))
+    quotes = dict(read_quotes(st.session_state.get("custom_benchmark")))
+    missing = tuple(name for name in SYMBOLS if not quotes.get(name, {}).get("price"))
+    if missing:
+        quotes.update(fetch_missing_quotes(missing))
+    payload["benchmark_quotes"] = quotes
     return payload
 
 

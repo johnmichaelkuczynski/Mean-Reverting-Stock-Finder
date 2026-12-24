@@ -13,11 +13,10 @@ import numpy as np
 import pandas as pd
 
 from landing_signal import (
-    TIMEFRAMES,
-    TIMEFRAME_WEIGHTS,
     display_signal_label,
     signal_from_percentile,
 )
+from mean_trend import mean_percentiles
 
 
 ALLOWED_HORIZONS = (5, 21, 63, 126, 252)
@@ -110,46 +109,6 @@ def _clean_closes(closes: pd.Series) -> pd.Series:
     return cleaned.sort_index()
 
 
-def _percentile(values: np.ndarray) -> float:
-    """Match landing_signal.price_range_percentile for a valid trailing slice."""
-    if len(values) < 2:
-        return np.nan
-    low = float(np.min(values))
-    high = float(np.max(values))
-    if not np.isfinite(low) or not np.isfinite(high) or high <= low:
-        return np.nan
-    current = float(values[-1])
-    return float(np.clip((current - low) / (high - low) * 100.0, 0.0, 100.0))
-
-
-def _rating_percentile(values: np.ndarray, position: int) -> float:
-    """Calculate the homepage composite using only data available that day."""
-    readings = []
-    for timeframe, sessions in TIMEFRAMES.items():
-        if sessions is None:
-            # All Time is expanding, but like the landing page it needs two
-            # observations and a non-flat range.
-            period = values[: position + 1]
-            if len(period) < 2:
-                percentile = np.nan
-            else:
-                percentile = _percentile(period)
-        elif position + 1 < sessions:
-            # Fixed windows are unavailable until their complete length exists.
-            percentile = np.nan
-        else:
-            period = values[position - sessions + 1 : position + 1]
-            percentile = _percentile(period)
-        readings.append((timeframe, percentile))
-
-    valid = [(name, value) for name, value in readings if np.isfinite(value)]
-    if not valid:
-        return np.nan
-    weights = np.asarray([TIMEFRAME_WEIGHTS[name] for name, _ in valid], dtype=float)
-    percentiles = np.asarray([value for _, value in valid], dtype=float)
-    return float(np.average(percentiles, weights=weights))
-
-
 def _empty_history(horizon: int) -> pd.DataFrame:
     result = pd.DataFrame(columns=HISTORY_COLUMNS)
     result.index = pd.DatetimeIndex([], name="Rating date")
@@ -177,10 +136,11 @@ def build_rating_history(
     dates = cleaned.index
     values = cleaned.to_numpy(dtype=float)
     rows = []
+    percentiles = mean_percentiles(cleaned)["percentile"].to_numpy()
     supplied_ratings = ratings.reindex(dates) if ratings is not None else None
 
     for position, rating_date in enumerate(dates):
-        percentile = _rating_percentile(values, position)
+        percentile = percentiles[position]
         internal_signal = signal_from_percentile(percentile)
         rating = (display_signal_label(internal_signal) if supplied_ratings is None
                   else supplied_ratings.iloc[position])

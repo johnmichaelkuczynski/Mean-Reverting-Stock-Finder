@@ -157,27 +157,22 @@ def composite_signal(readings, weights=None, thresholds=DEFAULT_THRESHOLDS):
     }
 
 
-def _signal_card(percentile, signal, close_date):
+def _signal_card(percentile, signal, gap):
     marker = float(np.clip(percentile, 0.0, 100.0))
     color = SIGNAL_COLORS.get(signal, "#64748b")
     display_signal = display_signal_label(signal)
     if percentile <= RATING_THRESHOLDS["buy_max"]:
-        explanation = (
-            f"SOXL is near the bottom of its historical range ({percentile:.1f}th percentile), "
-            "a buy-side reading for a 6–12 month hold."
-        )
+        reading = "a buy-side reading for a 6–12 month hold"
     elif percentile <= RATING_THRESHOLDS["possible_buy_max"]:
-        explanation = (
-            f"SOXL is in the lower part of its historical range ({percentile:.1f}th percentile), "
-            "suggesting a possible entry for a 6–12 month hold."
-        )
+        reading = "suggesting a possible entry for a 6–12 month hold"
     elif percentile < RATING_THRESHOLDS["possible_sell_min"]:
-        explanation = "SOXL is near the middle of its historical range; there is no strong long-term buy or sell reading."
+        reading = "with no strong long-term buy or sell reading"
     else:
-        explanation = (
-            f"SOXL is near the top of its historical range ({percentile:.1f}th percentile), "
-            "a reason for caution over a 6–12 month hold."
-        )
+        reading = "a reason for caution over a 6–12 month hold"
+    explanation = (
+        f"SOXL is {abs(gap):.1f}% {'BELOW' if gap < 0 else 'ABOVE'} its mean trendline "
+        f"({percentile:.1f}th percentile), {reading}."
+    )
     bands = rating_bands()
     bar_segments = "".join(
         f'<div title="{band["label"]}" style="width:{band["width"]:g}%;background:{band["color"]};"></div>'
@@ -205,7 +200,8 @@ def _signal_card(percentile, signal, close_date):
     """
 
 
-def render_landing_signal(price_data, saved=None, quote=None, after_chart=None):
+def render_landing_signal(price_data, saved=None, quote=None, after_chart=None,
+                          mean_closes=None):
     if saved is None:
         readings, closes = compute_timeframe_readings(price_data)
         result = composite_signal(readings)
@@ -217,21 +213,29 @@ def render_landing_signal(price_data, saved=None, quote=None, after_chart=None):
             **saved["composite"],
             "signal": signal_from_percentile(saved["composite"]["percentile"]),
         }
+    # The outlook and its track record use the Backtesting page's mean trendline.
+    outlook_closes = closes if mean_closes is None else completed_close_history(mean_closes)
+    from mean_trend import mean_percentiles
+    latest = mean_percentiles(outlook_closes).iloc[-1] if len(outlook_closes) else None
+    gap = float(latest["gap"]) if latest is not None else np.nan
+    percentile = float(latest["percentile"]) if latest is not None else np.nan
+    result = {"percentile": percentile, "signal": signal_from_percentile(percentile)}
     if closes.empty or not np.isfinite(result["percentile"]):
         st.warning("The daily SOXL signal is unavailable until price history loads.")
         return st.container()
 
     st.markdown("### SOXL Daily Signal")
     from short_term_signal_ui import render_short_term_signal, render_full_signal_report
-    percentile = result["percentile"]
     long_summary = (
-        "Near the bottom of its historical range for a 6–12 month hold"
-        if percentile <= RATING_THRESHOLDS["buy_max"] else
-        "A possible entry for a 6–12 month hold"
-        if percentile <= RATING_THRESHOLDS["possible_buy_max"] else
-        "No strong long-term buy or sell reading"
-        if percentile < RATING_THRESHOLDS["possible_sell_min"] else
-        "High in its historical range; be cautious about a 6–12 month entry"
+        f"{abs(gap):.1f}% {'below' if gap < 0 else 'above'} its mean trendline: " + (
+            "a buy-side reading for a 6–12 month hold"
+            if percentile <= RATING_THRESHOLDS["buy_max"] else
+            "a possible entry for a 6–12 month hold"
+            if percentile <= RATING_THRESHOLDS["possible_buy_max"] else
+            "no strong long-term buy or sell reading"
+            if percentile < RATING_THRESHOLDS["possible_sell_min"] else
+            "be cautious about a 6–12 month entry"
+        )
     )
     st.markdown(f"**{long_summary}.**")
 
@@ -241,25 +245,27 @@ def render_landing_signal(price_data, saved=None, quote=None, after_chart=None):
             _signal_card(
                 result["percentile"],
                 result["signal"],
-                closes.index[-1].strftime("%Y-%m-%d"),
+                gap,
             ),
             unsafe_allow_html=True,
         )
         with st.expander("How the 6–12 month outlook is calculated"):
             st.write(
-                f"Historical-range percentile: {result['percentile']:.1f}% · "
-                f"Close through {closes.index[-1]:%Y-%m-%d}"
+                f"Mean-trendline percentile: {result['percentile']:.1f}% · "
+                f"{abs(gap):.1f}% {'below' if gap < 0 else 'above'} the mean · "
+                f"Close through {outlook_closes.index[-1]:%Y-%m-%d}"
             )
             st.write("Scale: " + " · ".join(band["label"] for band in rating_bands()))
             st.caption(
-                "Lower percentiles are closer to historical lows; higher percentiles are closer to historical highs. "
+                "The mean trendline is the one on the Backtesting page. The percentile is the share of days "
+                "at or further below that trendline than the latest close. "
                 + rating_threshold_description()
             )
     with short_term:
         if saved is None:
-            render_short_term_signal(closes)
+            render_short_term_signal(outlook_closes)
         else:
-            render_short_term_signal(closes, saved=saved)
+            render_short_term_signal(outlook_closes, saved=saved)
     chart_slot = st.container()
     if after_chart is not None:
         after_chart()
@@ -278,7 +284,7 @@ def render_landing_signal(price_data, saved=None, quote=None, after_chart=None):
     render_price_scenario(closes, scenario_price, quote_label)
     render_full_signal_report()
     from signal_scorecard_ui import render_rating_scorecard
-    render_rating_scorecard(closes, display_signal_label(result["signal"]))
+    render_rating_scorecard(outlook_closes, display_signal_label(result["signal"]))
 
     st.markdown("#### Multi-timeframe overbought/oversold")
     display = readings.copy()
@@ -300,9 +306,8 @@ def render_landing_signal(price_data, saved=None, quote=None, after_chart=None):
         },
     )
     st.caption(
-        "Composite weighting increases with the lookback period. Ten-year and "
-        "all-time readings each receive twice the weight of the one-week reading. "
-        "Updated from the latest completed SOXL daily close."
+        "This table shows where the latest close sits between each period's low and high. "
+        "The 6–12 month outlook above uses the mean trendline instead."
     )
     with st.expander("Calculation and signal thresholds"):
         st.markdown(
@@ -314,7 +319,7 @@ For every timeframe:
 **Condition labels:** Oversold below 20%; Neutral from 20% through 80%;
 Overbought above 80%.
 
-**Long-term signal (6–12 months):** {rating_threshold_description()}
+**Long-term signal (6–12 months), by mean-trendline percentile:** {rating_threshold_description()}
 
 The dashboard uses completed daily closing prices beginning in 2010.
             """

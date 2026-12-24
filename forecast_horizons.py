@@ -6,7 +6,8 @@ import pandas as pd
 
 from daily_signal_scorecard import _clean_closes
 from landing_signal import display_signal_label, signal_from_percentile
-from short_term_signal import TEST_END, TEST_START, features
+from mean_trend import mean_percentiles
+from short_term_signal import TEST_END, TEST_START
 
 
 HORIZONS = (
@@ -44,7 +45,7 @@ def earliest_historical_outlook(
               "evaluation_start": start, "evaluation_end": end, "rating": None}
     if len(closes) < 3:
         return result
-    frame = features(closes)
+    frame = mean_percentiles(closes)
     if not np.isfinite(frame["percentile"].iloc[-1]):
         return result
     ratings = frame["percentile"].map(
