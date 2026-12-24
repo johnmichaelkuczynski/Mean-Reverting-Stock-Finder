@@ -7,6 +7,8 @@ from collections import OrderedDict
 
 import tornado.web
 
+from market_indices import INDICES, index_symbol
+
 log = logging.getLogger(__name__)
 _cache = OrderedDict()
 _inflight = {}
@@ -18,6 +20,9 @@ class StockHistoryUnavailable(RuntimeError):
 
 def normalize_stock_symbol(value):
     from crypto_assets import canonical_crypto_symbol
+    index = index_symbol(value)
+    if index:
+        return index
     crypto = canonical_crypto_symbol(value)
     if crypto:
         return crypto
@@ -32,6 +37,8 @@ def load_stock_name(symbol):
     import os
     import requests
     from crypto_assets import is_crypto_symbol, load_crypto_name
+    if symbol in INDICES:
+        return INDICES[symbol][1]
     if is_crypto_symbol(symbol):
         return load_crypto_name(symbol)
     code = normalize_stock_symbol(symbol).removesuffix(".US").replace(".", "-")
@@ -50,6 +57,23 @@ def load_stock_name(symbol):
     return name.strip()
 
 
+def load_index_history(symbol, *, start_date):
+    """Index levels from Yahoo; the stock providers do not carry indices."""
+    import yfinance as yf
+    from chart_payload import clean_chart_points
+    code, name, _ = INDICES[symbol]
+    frame = yf.Ticker(code).history(period="max", auto_adjust=False, timeout=20)
+    if frame.empty or "Close" not in frame:
+        raise StockHistoryUnavailable(f"{name} history is unavailable right now. Please try again.")
+    dates, prices = clean_chart_points(frame.index, frame["Close"])
+    kept = [(date, price) for date, price in zip(dates, prices) if date >= str(start_date)]
+    if len(kept) < 2:
+        raise ValueError(f"No daily history was found for {name}.")
+    dates, prices = map(list, zip(*kept))
+    return {"symbol": symbol, "name": name, "kind": "index", "dates": dates, "prices": prices,
+            "source": "Yahoo Finance", "price_type": "Daily index close", "through": dates[-1]}
+
+
 def load_stock_history(symbol, *, start_date="2000-01-01", tiingo_only=False):
     import os
     from datetime import date
@@ -57,6 +81,8 @@ def load_stock_history(symbol, *, start_date="2000-01-01", tiingo_only=False):
     import requests
     from chart_payload import clean_chart_points
     from crypto_assets import is_crypto_symbol, load_crypto_history
+    if symbol in INDICES:
+        return load_index_history(symbol, start_date=start_date)
     if is_crypto_symbol(symbol):
         return load_crypto_history(symbol, start_date=start_date)
     if not tiingo_only and os.environ.get("EODHD_API_KEY", "").strip():

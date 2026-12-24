@@ -87,9 +87,11 @@ def fetch_quote(symbol):
                                    "USD", result["source"], "points" if symbol in ("VIX", "SOX") else None)
         except SchwabError:
             pass  # Existing provider remains a timestamped fallback.
-    if symbol in SYMBOLS:
+    from market_indices import INDICES
+    yahoo = SYMBOLS.get(symbol) or INDICES.get(symbol, (None,))[0]
+    if yahoo:
         response = requests.get(
-            "https://query1.finance.yahoo.com/v8/finance/chart/" + SYMBOLS[symbol],
+            "https://query1.finance.yahoo.com/v8/finance/chart/" + yahoo,
             params={"range": "1d", "interval": "1m", "includePrePost": "true"},
             headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
         response.raise_for_status()
@@ -101,7 +103,7 @@ def fetch_quote(symbol):
         candidates = [(t, p) for t, p in candidates if t and p is not None and math.isfinite(float(p)) and float(p)>0]
         timestamp, price = max(candidates, key=lambda pair: pair[0])
         return valid_quote(price, timestamp, meta.get("currency"), "Yahoo Finance",
-                           "points" if symbol in ("VIX", "SOX") else None)
+                           "points" if symbol in INDICES else None)
     # Custom benchmarks use their existing EODHD symbol, not a guessed Yahoo mapping.
     from data_providers import EODHD_KEY
     response = requests.get("https://eodhd.com/api/real-time/" + symbol,

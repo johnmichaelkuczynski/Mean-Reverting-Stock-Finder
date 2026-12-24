@@ -2,7 +2,8 @@
   'use strict';
   function normalize(symbol) {
     symbol = String(symbol || '').trim().toUpperCase();
-    if (!/^[A-Z0-9][A-Z0-9._-]{0,29}$/.test(symbol))
+    // Spaces, & and ^ let index names such as "S&P 500" reach the server.
+    if (!/^\^?[A-Z0-9][A-Z0-9._& -]{0,39}$/.test(symbol))
       throw Error('Enter a stock symbol such as AAPL, MSFT, or BRK.B.');
     return symbol;
   }
@@ -75,13 +76,27 @@
         if (!stock.dates || stock.dates.length < 2 || stock.dates.length !== stock.prices.length ||
             stock.prices.some(function(value) { return !Number.isFinite(value) || value <= 0; }))
           throw Error('The provider returned no usable daily price history.');
+        // The server resolves names ("PHLX") to one symbol ("SOX").
+        var resolved = stock.symbol || symbol;
+        var title = stock.name ? stock.name + ' (' + resolved + ')' : resolved;
+        if (resolved !== symbol) {
+          symbol = resolved;
+          if (options.showExisting && options.showExisting(symbol)) {
+            status.textContent = title + ' is now shown on the chart.'; return;
+          }
+          if (stocks.has(symbol)) {
+            stocks.get(symbol).visible = true; renderList(); options.changed();
+            status.textContent = title + ' is already added.'; return;
+          }
+        }
         scaled(stock, options.base());
         stock.visible = true; stock.color = colors[stocks.size % colors.length];
         stocks.set(symbol, stock);
         if (stock.quote && options.quotes) options.quotes(stock.quote);
         renderList(); options.changed();
-        status.textContent = symbol + ' added · ' + stock.source + ' · daily history through ' +
-          stock.through + '. Scaled for comparison; hover for actual prices.';
+        status.textContent = title + ' added · ' + stock.source + ' · daily history through ' +
+          stock.through + '. Scaled for comparison; hover for actual ' +
+          (stock.kind === 'index' ? 'levels.' : 'prices.');
       } catch (error) {
         status.textContent = error.message || 'Stock history is unavailable.';
       } finally { add.disabled = false; }
@@ -94,7 +109,8 @@
           return {x:stock.dates, y:scaled(stock, base), customdata:stock.prices,
             mode:'lines', name:stock.symbol, yaxis:'y',
             line:{color:stock.color, width:2.2},
-            hovertemplate:stock.symbol + ': %{x|%Y-%m-%d}<br>Actual adjusted close: $%{customdata:,.2f}<extra></extra>'};
+            hovertemplate:stock.symbol + ': %{x|%Y-%m-%d}<br>' + (stock.kind === 'index' ?
+              'Index level: %{customdata:,.2f}' : 'Actual adjusted close: $%{customdata:,.2f}') + '<extra></extra>'};
         });
       }
     };
