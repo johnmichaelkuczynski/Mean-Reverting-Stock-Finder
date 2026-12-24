@@ -22,6 +22,9 @@ from db import get_conn
 LOG = logging.getLogger(__name__)
 READ_BUDGET_SECONDS = 0.8
 STATEMENT_TIMEOUT_MS = 500
+# The saved state is over 1 MB of price history, unlike the other small reads.
+STATE_READ_TIMEOUT_MS = 5000
+COLD_READ_FACTOR = 6
 _read_slot = threading.Lock()
 _last_good = None
 _read_health = {"status": "not_checked"}
@@ -240,11 +243,17 @@ def load_state():
         return _retained_state("Database read in progress; showing saved results.")
     done = threading.Event()
     result = []
+    # With nothing but the bundled backup to show, wait longer for the database:
+    # that file is old and must not stand in for a merely slow read.
+    cold = (_last_good is None and not _DISK_SNAPSHOT.exists()
+            and _BUNDLED_SNAPSHOT.exists())
+    budget = READ_BUDGET_SECONDS * (COLD_READ_FACTOR if cold else 1)
 
     def read():
         global _last_good
         try:
-            row = _execute("SELECT payload FROM market_state WHERE id = 1", fetch=True)
+            row = _execute("SELECT payload FROM market_state WHERE id = 1", fetch=True,
+                           timeout_ms=STATE_READ_TIMEOUT_MS)
             if row and _valid_state(row[0]):
                 # Retain even a response that arrives after the request's budget.
                 # Assignment is atomic; returned objects are always deep copies.
@@ -265,7 +274,7 @@ def load_state():
             done.set()
 
     threading.Thread(target=read, name="market-state-read", daemon=True).start()
-    if not done.wait(READ_BUDGET_SECONDS):
+    if not done.wait(budget):
         _record_read("timeout")
         LOG.warning("Market state read unavailable: ReadTimeout")
         return _retained_state("Database response delayed; showing saved results.")

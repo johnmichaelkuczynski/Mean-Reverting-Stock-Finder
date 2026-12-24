@@ -158,6 +158,19 @@ class StoreTests(unittest.TestCase):
         connect.assert_called_once()
         conn.close.assert_called_once()
 
+    def test_cold_start_waits_for_database_instead_of_the_old_backup(self):
+        def delayed(*args, **kwargs):
+            time.sleep(0.05)
+            return (payload(),)
+        backup = store._DISK_SNAPSHOT.parent / "cold-start-backup.json"
+        backup.write_text("{}")
+        self.addCleanup(backup.unlink)
+        with patch.object(store, "_execute", side_effect=delayed), \
+                patch.object(store, "_BUNDLED_SNAPSHOT", backup), \
+                patch.object(store, "READ_BUDGET_SECONDS", 0.02):
+            result = store.load_state()
+        self.assertNotIn("_read_warning", result)
+
     def test_refresh_hint_does_no_work(self):
         with patch.object(store, "get_conn") as connect:
             self.assertFalse(store.request_refresh())

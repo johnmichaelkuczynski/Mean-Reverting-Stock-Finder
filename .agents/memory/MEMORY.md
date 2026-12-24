@@ -35,3 +35,4 @@
 - [Mean Reversion future controls](mean-reversion-projection-defaults.md) — three-year default, continuous 0–20-year horizon, optional floating panel, and one-click restoration.
 - [Historical analysis interval](mean-reversion-history-window.md) — users choose both start and end dates for the stock's actual analysis interval, not merely chart visibility.
 - [Streamlit Authlib pinning and apex redirect](authlib-streamlit-pinning.md) — keep Authlib==1.7.2 pinned with streamlit[auth]==1.55.0 and www redirected to apex to avoid MismatchingStateError.
+- [Stale bundled market backup](stale-backup-fallback.md) — truncated overlays or old chart end dates mean the slow database read fell back to the bundled file.
