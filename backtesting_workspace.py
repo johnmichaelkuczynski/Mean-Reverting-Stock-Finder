@@ -8,6 +8,7 @@ import math
 import plotly.graph_objects as go
 from plotly.utils import PlotlyJSONEncoder
 import streamlit as st
+import live_state
 
 from backtesting_engine import (
     backtest_oversold_level,
@@ -378,8 +379,9 @@ def _make_figure(primary, comparisons, model, show_lines=True):
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def _cached_future_figure(primary, comparisons, end_date, show_lines):
-    model = _cached_channel(primary, end_date)
+def _cached_future_figure(primary, comparisons, end_date, show_lines, price):
+    model = live_state.live_model(_cached_channel(primary, end_date),
+                                  None if price is None else {"price": price})
     return _make_figure(primary, comparisons, model, show_lines=show_lines).to_plotly_json()
 
 
@@ -397,7 +399,8 @@ def _future_control_payload(primary, comparisons, show_lines):
         "error": st.session_state.get(_CONTROL_ERROR),
     }
     try:
-        future_figure = _cached_future_figure(primary, comparisons, maximum.isoformat(), show_lines)
+        future_figure = _cached_future_figure(primary, comparisons, maximum.isoformat(), show_lines,
+                                              (live_state.reading(primary) or {}).get("price"))
         future_figure = json.loads(json.dumps(future_figure, cls=PlotlyJSONEncoder))
     except ValueError:
         future_figure = None
@@ -444,25 +447,33 @@ def render_backtesting_workspace():
             st.session_state[_DATE_INPUT] = value
             model = _cached_channel(primary, value.isoformat())
         selected = value
+        current = live_state.reading(primary)
+        model = live_state.live_model(model, current)
         rows = channel_readout(model, selected) if model.get("has_mean") else []
-        _, current_gap, _ = chart_position(primary, model, last)
+        current_gap = current["gap"] if current else None
         adf_pvalue = _cached_adf_pvalue(primary)
 
+    if primary:
+        live_state.keep_current([primary["symbol"]])
+
     # 1. VERY TOP OF SCREEN: Current distance below mean trendline + historical profit readout
-    if primary and current_gap is not None:
+    if primary:
         symbol = escape(str(primary["symbol"]))
         company = escape(str(_cached_company_name(primary["symbol"])))
         quote = _current_quote(str(primary["symbol"]))
         price_text, price_time = headline_price(primary, quote)
         day_change, day_context = headline_day_change(primary, quote)
-        if current_gap < 0:
-            position_line = f"Currently {abs(current_gap):.1f}% BELOW its mean trendline"
+        if current_gap is None:
+            position_line = "Live price unavailable — no current % above or below the mean"
+            position_color = "#334155"
+        elif current_gap < 0:
+            position_line = f"Currently {abs(current_gap):.1f}% BELOW its mean trendline {current['basis']}"
             position_color = "#166534"
         elif current_gap > 0:
-            position_line = f"Currently {abs(current_gap):.1f}% ABOVE its mean trendline (not currently oversold)"
+            position_line = f"Currently {abs(current_gap):.1f}% ABOVE its mean trendline (not currently oversold) {current['basis']}"
             position_color = "#991b1b"
         else:
-            position_line = "Currently ON its mean trendline"
+            position_line = f"Currently ON its mean trendline {current['basis']}"
             position_color = "#334155"
 
         st.markdown(
@@ -484,13 +495,13 @@ def render_backtesting_workspace():
             """,
             unsafe_allow_html=True,
         )
-        if current_gap < 0:
+        if current_gap is not None and current_gap < 0:
             oversold_now = round(abs(float(current_gap)), 1)
             top_result = _cached_oversold_backtest(primary, oversold_now)
             st.markdown(
                 render_backtest_readout_html(
                     top_result,
-                    f"Historical profit when bought at least {oversold_now:.1f}% below the mean trendline",
+                    f"Historical profit when bought at least {oversold_now:.1f}% below the mean trendline {current['basis']}",
                 ),
                 unsafe_allow_html=True,
             )
@@ -507,6 +518,7 @@ def render_backtesting_workspace():
                     st.dataframe(top_result["episodes"], hide_index=True, use_container_width=True)
         else:
             st.caption(
+                "Live price unavailable — no current oversold backtest. " if current_gap is None else
                 f"{primary['symbol']} is currently above its mean trendline. "
                 "Use the custom oversold box below the chart to backtest any % below the mean."
             )

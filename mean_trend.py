@@ -32,3 +32,16 @@ def live_reading(closes, price, day):
     years = (pd.Timestamp(day) - closes.index[0]).days / CONFIG["calendar_days"]
     today = np.log(price) - (fit["intercept"] + fit["slope"] * years)
     return float(np.expm1(today) * 100), float(100 * np.mean(distance <= today))
+
+
+def quote_day(quote):
+    return pd.Timestamp(quote["observed_at"]).tz_convert("America/New_York").date()
+
+
+def current_gap(history, quote):
+    """% above/below the Backtesting trendline at the quoted price, or None."""
+    price = (quote or {}).get("price")
+    if not price or not np.isfinite(float(price)) or float(price) <= 0 or not quote.get("observed_at"):
+        return None
+    closes = pd.Series(history["prices"], index=pd.to_datetime(history["dates"]), dtype=float)
+    return live_reading(closes, float(price), quote_day(quote))[0]

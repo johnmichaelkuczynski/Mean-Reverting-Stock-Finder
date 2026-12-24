@@ -108,9 +108,11 @@ def fetch_raw_options_chain(ticker_symbol="SOXL"):
 
 
 @st.cache_data(ttl=900, show_spinner=False)
-def fetch_options_chain(ticker_symbol="SOXL", spread_cap=0.25, min_oi=50, min_vol=1):
+def fetch_options_chain(ticker_symbol="SOXL", spread_cap=0.25, min_oi=50, min_vol=1,
+                        live_spot=None):
     """Build the existing strict vol-surface dataset from the shared snapshot."""
     raw, spot, fetched_at, _ = fetch_raw_options_chain(ticker_symbol)
+    spot = live_spot or spot
     if raw.empty or spot <= 0:
         return pd.DataFrame(), spot, fetched_at, {}
 
@@ -689,7 +691,13 @@ def render_vol_surface_tab():
             st.rerun()
 
     with st.spinner("Fetching SOXL option chain..."):
-        df, spot, fetched_at, rejection_log = fetch_options_chain("SOXL")
+        from mean_reversion_readout import _current_quote
+        live = _current_quote("SOXL")
+        if not live:
+            st.warning("Live price unavailable — the surface needs the current SOXL price.")
+            return
+        df, spot, fetched_at, rejection_log = fetch_options_chain(
+            "SOXL", live_spot=float(live["price"]))
 
     if df.empty:
         st.error("No usable options data returned. The chain may be empty or the source is unavailable.")
@@ -712,6 +720,7 @@ def render_vol_surface_tab():
 
     with info_cols[0]:
         st.metric("Spot", f"${spot:.2f}", help="Current SOXL price")
+        st.caption(live.get("observed_label") or live["observed_at"])
     with info_cols[1]:
         v = f"{iv30*100:.1f}%" if iv30 else "N/A"
         v90 = f"{iv90*100:.1f}%" if iv90 else "N/A"

@@ -373,6 +373,13 @@ def render_call_risk_reward_tab():
         )
         return
 
+    from mean_reversion_readout import _current_quote
+    live = _current_quote("SOXL")
+    if not live:
+        st.warning("Live price unavailable — call risk/reward needs the current SOXL price.")
+        return
+    spot = float(live["price"])
+    st.caption(f"SOXL ${spot:,.2f} · {live.get('observed_label') or live['observed_at']}")
     calls = prepare_call_metrics(raw, spot)
     if calls.empty:
         st.error(

@@ -282,6 +282,23 @@ def render_dislocation_tab():
         st.error("Could not fetch SOXL/QQQ price data.")
         return
 
+    # Today's reading uses the live SOXL and QQQ prices, never the last close.
+    from mean_reversion_readout import _current_quote
+    from mean_trend import quote_day
+    soxl, qqq = _current_quote("SOXL"), _current_quote("QQQ")
+    if not soxl or not qqq:
+        st.warning("Live price unavailable — no current BUY/SELL reading.")
+        return
+    day = pd.Timestamp(quote_day(soxl))
+    df = df[df.index < day].copy()
+    df.loc[day, ["SOXL_close", "QQQ_close"]] = [float(soxl["price"]), float(qqq["price"])]
+    for name in ("SOXL", "QQQ"):
+        df.loc[day, f"{name}_ret"] = np.log(df[f"{name}_close"].iloc[-1] / df[f"{name}_close"].iloc[-2])
+    st.caption(
+        f"SOXL ${float(soxl['price']):,.2f} · {soxl.get('observed_label') or soxl['observed_at']}  |  "
+        f"QQQ ${float(qqq['price']):,.2f} · {qqq.get('observed_label') or qqq['observed_at']}"
+    )
+
     # ---- Compute z-score matrix ----
     betas = compute_rolling_betas(df)
     residuals = compute_residuals(df, betas)
@@ -376,9 +393,9 @@ def _render_data_layer(df, betas, residuals, matrix, events, lookup):
     with c2:
         st.metric("Date range", f"{df.index.min().date()} → {df.index.max().date()}")
     with c3:
-        st.metric("SOXL last close", f"${df['SOXL_close'].iloc[-1]:.2f}")
+        st.metric("SOXL live price", f"${df['SOXL_close'].iloc[-1]:.2f}")
     with c4:
-        st.metric("QQQ last close", f"${df['QQQ_close'].iloc[-1]:.2f}")
+        st.metric("QQQ live price", f"${df['QQQ_close'].iloc[-1]:.2f}")
 
     with st.expander("Raw aligned OHLC + log returns (last 30 days)"):
         st.dataframe(df.tail(30).round(4), use_container_width=True)

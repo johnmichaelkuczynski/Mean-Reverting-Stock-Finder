@@ -14,8 +14,8 @@ def test_history_fallback_is_explicitly_not_a_live_quote():
     label, stamp = headline_price(
         {"prices": [42.125], "dates": ["2026-11-20"]}, None
     )
-    assert label == "Latest close: $42.12"
-    assert "2026-11-20" in stamp and "Not a live quote" in stamp
+    assert label == "Live price unavailable"
+    assert "2026-11-20" in stamp and "not used as the current price" in stamp
 
 
 def test_missing_price_is_not_invented():
@@ -27,7 +27,7 @@ def test_invalid_quote_is_not_displayed_as_a_current_price():
         label, _ = headline_price(
             {"prices": [42.0], "dates": ["2026-11-20"]}, {"price": invalid}
         )
-        assert label == "Latest close: $42.00"
+        assert label == "Live price unavailable"
 
 
 def test_price_is_directly_under_ticker(monkeypatch):

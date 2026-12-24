@@ -236,8 +236,8 @@ except Exception as e:
     st.stop()
 
 try:
-    from live_market_quote import fetch_live_quote
-    quote = fetch_live_quote()
+    from live_market_quote import page_quote
+    quote = page_quote()
 except Exception:
     quote = None
 
@@ -284,21 +284,38 @@ from risk_metrics import compute_history_risk_metrics, render_risk_metrics_table
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def _cached_page_risk_metrics(dates_tuple, prices_tuple):
+def _cached_page_risk_metrics(dates_tuple, prices_tuple, current_gap):
     return compute_history_risk_metrics({
         "symbol": "SOXL",
         "dates": list(dates_tuple),
         "prices": list(prices_tuple),
-    })
+    }, current_gap=current_gap)
 
 
-_close_series = data["Close"].dropna()
-if len(_close_series) >= 3:
-    _rm_dates = tuple(idx.strftime("%Y-%m-%d") for idx in _close_series.index)
-    _rm_prices = tuple(float(v) for v in _close_series.to_numpy())
+@st.fragment(run_every="30s")
+def _render_live_risk_metrics(dates_tuple, prices_tuple):
+    from live_market_quote import page_quote
+    from mean_trend import current_gap
+    current = page_quote()
+    gap = current_gap({"dates": dates_tuple, "prices": prices_tuple}, current)
     st.markdown(
-        render_risk_metrics_table_html(_cached_page_risk_metrics(_rm_dates, _rm_prices)),
+        render_risk_metrics_table_html(_cached_page_risk_metrics(
+            dates_tuple, prices_tuple, None if gap is None else round(gap, 1))),
         unsafe_allow_html=True,
+    )
+    st.caption(
+        "Sharpe and Kelly: live price unavailable." if gap is None else
+        f"Sharpe and Kelly at ${float(current['price']):,.2f} · "
+        f"{current.get('observed_label') or current.get('observed_at')}"
+    )
+
+
+_risk_history = data if signal_closes is None else signal_closes
+_close_series = _risk_history["Close"].dropna()
+if len(_close_series) >= 3:
+    _render_live_risk_metrics(
+        tuple(idx.strftime("%Y-%m-%d") for idx in _close_series.index),
+        tuple(float(v) for v in _close_series.to_numpy()),
     )
 
 tab_chart, tab_vol, tab_call_rr, tab_disloc, tab_strategy, tab_backtest, tab_area, tab_diag, tab_options = st.tabs(["📊 Chart & Probabilities", "🌊 Vol Surface", "Call Risk/Reward", "⚖️ SOXL-QQQ Dislocation", "🎯 Strategy Builder", "🔬 Backtest", "Area Research", "🩺 Diagnostic", "Options Projection"], on_change="rerun", key="main_tabs")
@@ -637,7 +654,7 @@ with tab_chart:
                                 "state": (
                                     quote.get("state")
                                     if quote
-                                    else "daily close"
+                                    else "live price unavailable; this is the last daily close"
                                 ),
                                 "extended": bool(
                                     quote and quote.get("extended")
@@ -1501,7 +1518,15 @@ def _render_strategy_tab():
 
         with st.chat_message("assistant"):
             with st.spinner("Analyzing your situation with SOXL historical data..."):
-                close_prices = data["Close"].values
+                from live_market_quote import page_quote
+                from mean_trend import quote_day
+                live = page_quote()
+                if not live:
+                    st.error("Live price unavailable — a strategy needs the current price.")
+                    st.stop()
+                close_prices = np.append(
+                    data["Close"][data.index < pd.Timestamp(quote_day(live))].values,
+                    float(live["price"]))
                 api_messages = [
                     {"role": m["role"], "content": m["content"]}
                     for m in st.session_state.chat_messages

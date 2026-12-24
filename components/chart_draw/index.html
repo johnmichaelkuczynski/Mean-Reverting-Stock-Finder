@@ -1132,7 +1132,9 @@ function acceptMarketFeed(payload) {
     });
     if (points.length) marketFeed = {points: points, checked: payload.checked};
   }
+  hitProbabilityModel = null;
   updateMarketFeedStatus();
+  if (lines.some(function(line) { return line.meanGap; })) renderLineReadouts();
   if (chartDiv._priceGuide) chartDiv._priceGuide.refresh();
 }
 
@@ -1799,7 +1801,8 @@ function addAutomaticChannelLine(kind, previewOnly) {
     automaticType: kind
   };
   if (trend && kind === 'median') {
-    generated.meanGap = {gap: trend.gap, close: trend.close, day: trend.day};
+    generated.meanGap = {gap: trend.gap, close: trend.close, day: trend.day,
+      origin: trend.origin, slope: trend.slope, intercept: trend.intercepts.median};
   }
   if (previewOnly) return generated;
   saveUndoState();
@@ -2023,7 +2026,7 @@ function getHitProbabilityModel() {
     return total + difference * difference;
   }, 0) / Math.max(1, logReturns.length - 1);
   var lastIndex = chartData.prices.length - 1;
-  var latestPrice = Number(chartData.prices[lastIndex]);
+  var latestPrice = latestMarketQuote ? Number(latestMarketQuote.price) : NaN;
   var latestTimestamp = new Date(chartData.dates[lastIndex]).getTime();
   var annualVolatility = Math.sqrt(variance * 252);
   var annualLogDrift = mean * 252;
@@ -3031,6 +3034,16 @@ function renderLineList() {
   setTimeout(function() { setFrameHeight(document.body.scrollHeight + 20); }, 50);
 }
 
+// Measured from the current price; the last close only when there is no quote.
+function currentMeanGap(mean) {
+  var quote = latestMarketQuote;
+  if (!quote) return null;
+  var day = new Intl.DateTimeFormat('en-CA', {timeZone:'America/New_York'}).format(new Date(quote.observed_at));
+  var years = (Date.parse(day) - Date.parse(mean.origin)) / (365.25 * 86400000);
+  return {gap: (quote.price / Math.exp(mean.intercept + mean.slope * years) - 1) * 100,
+    basis: 'at $' + quote.price.toFixed(2) + ' · ' + quote.observed_label};
+}
+
 function renderLineReadouts() {
   var el = document.getElementById('line-list');
   var html = '';
@@ -3043,9 +3056,10 @@ function renderLineReadouts() {
       + '<span>' + lineName + ': ' + ln.x1 + ' ($' + ln.y1.toFixed(2) + ') \u2192 ' + ln.x2 + ' ($' + ln.y2.toFixed(2) + ')</span>'
       + '</div>';
     if (ln.meanGap) {
-      html += '<div class="line-row"><strong>Currently ' + Math.abs(ln.meanGap.gap).toFixed(1) + '% '
-        + (ln.meanGap.gap < 0 ? 'BELOW' : 'ABOVE') + ' its mean trendline</strong>&nbsp;(close $'
-        + ln.meanGap.close.toFixed(2) + ', ' + ln.meanGap.day + ')</div>';
+      var now = currentMeanGap(ln.meanGap);
+      html += !now ? '<div class="line-row"><strong>Live price unavailable</strong></div>' :
+        '<div class="line-row"><strong>Currently ' + Math.abs(now.gap).toFixed(1) + '% '
+        + (now.gap < 0 ? 'BELOW' : 'ABOVE') + ' its mean trendline</strong>&nbsp;(' + now.basis + ')</div>';
     }
   }
   el.innerHTML = html;

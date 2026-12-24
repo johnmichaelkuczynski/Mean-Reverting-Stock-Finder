@@ -186,9 +186,9 @@ class LandingSignalTests(unittest.TestCase):
             streamlit.columns.return_value = (nullcontext(), nullcontext())
             render_landing_signal(None)
             streamlit.columns.assert_called_once_with(2)
-            short_ui.render_short_term_signal.assert_called_once_with(closes)
+            short_ui.render_short_term_signal.assert_called_once_with(closes, current_rating="")
             short_ui.render_full_signal_report.assert_called_once_with()
-            scorecard_ui.render_rating_scorecard.assert_called_once_with(closes, "BUY")
+            scorecard_ui.render_rating_scorecard.assert_called_once_with(closes, "")
 
     def test_all_requested_timeframes_are_present(self):
         readings, _ = compute_timeframe_readings(

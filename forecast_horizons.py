@@ -31,6 +31,7 @@ def _wilson(wins, count):
 
 def earliest_historical_outlook(
     closes, *, start=TEST_START, end=TEST_END, min_observations=MIN_OBSERVATIONS,
+    rating=None,
 ):
     """Choose by horizon and sample count, never by whichever return looks best.
 
@@ -51,7 +52,7 @@ def earliest_historical_outlook(
     ratings = frame["percentile"].map(
         lambda value: display_signal_label(signal_from_percentile(value))
     )
-    result.update(rating=ratings.iloc[-1], as_of=closes.index[-1].date().isoformat())
+    result.update(rating=rating or ratings.iloc[-1], as_of=closes.index[-1].date().isoformat())
     dates = closes.index
     values = closes.to_numpy()
     eligible = np.flatnonzero(

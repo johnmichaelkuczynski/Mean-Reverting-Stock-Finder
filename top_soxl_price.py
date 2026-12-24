@@ -40,8 +40,10 @@ def price_display(saved):
 def render_top_soxl_price():
     from live_market_quote import fetch_live_quote
     from tiingo_market_data import TiingoError
+    st.session_state["_page_quote"] = None
     try:
-        price, context = price_display({"quote": fetch_live_quote()})
+        quote = st.session_state["_page_quote"] = fetch_live_quote()
+        price, context = price_display({"quote": quote})
     except TiingoError as exc:
         price, context = None, "Current price unavailable. " + public_price_text(exc)
     except OSError:

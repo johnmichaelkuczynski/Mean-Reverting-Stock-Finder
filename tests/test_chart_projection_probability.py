@@ -25,6 +25,7 @@ def _run_probability_checks(chart_data, checks):
     program = f"""
 var chartData = {json.dumps(chart_data)};
 var hitProbabilityModel = null;
+var latestMarketQuote = {{price: (chartData.prices || []).slice(-1)[0]}};
 {source}
 var results = [];
 {checks}

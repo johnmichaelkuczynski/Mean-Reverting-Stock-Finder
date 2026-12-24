@@ -116,6 +116,7 @@ def compute_history_risk_metrics(
     model: dict | None = None,
     adf_pvalue: float | None = None,
     verdict: str | None = None,
+    current_gap: float | None = None,
 ) -> dict:
     """Compute Volatility (ann.), Sharpe (1Y), and Kelly fraction for a ticker's history.
 
@@ -132,12 +133,8 @@ def compute_history_risk_metrics(
         compute_adf_pvalue,
         compute_reversion_adjusted_returns,
     )
-    from mean_reversion_channels import fit_channel
-    from mean_reversion_readout import chart_position
 
-    last = date.fromisoformat(dates[-1])
-    ch = model if (isinstance(model, dict) and model.get("has_mean")) else fit_channel(history, end_date=last.isoformat())
-    _, current_gap, _ = chart_position(history, ch, last)
+    # current_gap comes from the live price; without one, Sharpe and Kelly stay "—".
     adj_1y = None
     p_val = adf_pvalue
     if current_gap is not None and math.isfinite(float(current_gap)) and float(current_gap) < 0.0:

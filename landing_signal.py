@@ -157,7 +157,7 @@ def composite_signal(readings, weights=None, thresholds=DEFAULT_THRESHOLDS):
     }
 
 
-def _signal_card(percentile, signal, gap):
+def _signal_card(percentile, signal, gap, basis=""):
     marker = float(np.clip(percentile, 0.0, 100.0))
     color = SIGNAL_COLORS.get(signal, "#64748b")
     display_signal = display_signal_label(signal)
@@ -173,6 +173,8 @@ def _signal_card(percentile, signal, gap):
         f"SOXL is {abs(gap):.1f}% {'BELOW' if gap < 0 else 'ABOVE'} its mean trendline "
         f"({percentile:.1f}th percentile), {reading}."
     )
+    if basis:
+        explanation += f"<br><small>{basis}</small>"
     bands = rating_bands()
     bar_segments = "".join(
         f'<div title="{band["label"]}" style="width:{band["width"]:g}%;background:{band["color"]};"></div>'
@@ -200,6 +202,53 @@ def _signal_card(percentile, signal, gap):
     """
 
 
+def _current_reading(closes, quote):
+    """Gap and percentile at the live price only; never the last close."""
+    from mean_trend import live_reading, quote_day
+    price = (quote or {}).get("price")
+    if len(closes) and price and np.isfinite(float(price)) and float(price) > 0:
+        gap, percentile = live_reading(closes, float(price), quote_day(quote))
+        stamp = quote.get("observed_label") or quote["observed_at"]
+        return {"gap": gap, "percentile": percentile,
+                "basis": f"At ${float(price):,.2f} · {stamp}"}
+    return {"gap": np.nan, "percentile": np.nan, "basis": "Live price unavailable"}
+
+
+def _long_summary(gap, percentile):
+    reading = (
+        "a buy-side reading for a 6–12 month hold"
+        if percentile <= RATING_THRESHOLDS["buy_max"] else
+        "a possible entry for a 6–12 month hold"
+        if percentile <= RATING_THRESHOLDS["possible_buy_max"] else
+        "no strong long-term buy or sell reading"
+        if percentile < RATING_THRESHOLDS["possible_sell_min"] else
+        "be cautious about a 6–12 month entry"
+    )
+    return f"{abs(gap):.1f}% {'below' if gap < 0 else 'above'} its mean trendline: {reading}"
+
+
+def _render_outlook_card(gap, percentile, basis):
+    if not np.isfinite(percentile):
+        st.warning("6–12 month outlook: live price unavailable.")
+        return
+    st.markdown(
+        _signal_card(percentile, signal_from_percentile(percentile), gap, basis),
+        unsafe_allow_html=True,
+    )
+    with st.expander("How the 6–12 month outlook is calculated"):
+        st.write(
+            f"Mean-trendline percentile: {percentile:.1f}% · "
+            f"{abs(gap):.1f}% {'below' if gap < 0 else 'above'} the mean · "
+            f"{basis}"
+        )
+        st.write("Scale: " + " · ".join(band["label"] for band in rating_bands()))
+        st.caption(
+            "The mean trendline is the one on the Backtesting page. The percentile is the share of days "
+            "at or further below that trendline than today's price. "
+            + rating_threshold_description()
+        )
+
+
 def render_landing_signal(price_data, saved=None, quote=None, after_chart=None,
                           mean_closes=None):
     if saved is None:
@@ -215,67 +264,49 @@ def render_landing_signal(price_data, saved=None, quote=None, after_chart=None,
         }
     # The outlook and its track record use the Backtesting page's mean trendline.
     outlook_closes = closes if mean_closes is None else completed_close_history(mean_closes)
-    from mean_trend import mean_percentiles
-    latest = mean_percentiles(outlook_closes).iloc[-1] if len(outlook_closes) else None
-    gap = float(latest["gap"]) if latest is not None else np.nan
-    percentile = float(latest["percentile"]) if latest is not None else np.nan
-    basis = (f"Close through {outlook_closes.index[-1]:%Y-%m-%d}"
-             if len(outlook_closes) else "")
-    # The card ranks the live price; the last close is only the fallback.
-    live = (quote or {}).get("price")
-    if np.isfinite(percentile) and live and np.isfinite(float(live)) and float(live) > 0:
-        from mean_trend import live_reading
-        day = pd.Timestamp(quote["observed_at"]).tz_convert("America/New_York").date()
-        gap, percentile = live_reading(outlook_closes, float(live), day)
-        basis = (f"Live price ${float(live):,.2f} on {day} · compared with daily closes "
-                 f"through {outlook_closes[outlook_closes.index < pd.Timestamp(day)].index[-1]:%Y-%m-%d}")
-    result = {"percentile": percentile, "signal": signal_from_percentile(percentile)}
-    if closes.empty or not np.isfinite(result["percentile"]):
+    reading = _current_reading(outlook_closes, quote)
+    result = {"percentile": reading["percentile"],
+              "signal": signal_from_percentile(reading["percentile"])}
+    if closes.empty:
         st.warning("The daily SOXL signal is unavailable until price history loads.")
         return st.container()
 
     st.markdown("### SOXL Daily Signal")
     from short_term_signal_ui import render_short_term_signal, render_full_signal_report
-    long_summary = (
-        f"{abs(gap):.1f}% {'below' if gap < 0 else 'above'} its mean trendline: " + (
-            "a buy-side reading for a 6–12 month hold"
-            if percentile <= RATING_THRESHOLDS["buy_max"] else
-            "a possible entry for a 6–12 month hold"
-            if percentile <= RATING_THRESHOLDS["possible_buy_max"] else
-            "no strong long-term buy or sell reading"
-            if percentile < RATING_THRESHOLDS["possible_sell_min"] else
-            "be cautious about a 6–12 month entry"
-        )
-    )
-    st.markdown(f"**{long_summary}.**")
+    def latest_reading():
+        from live_market_quote import page_quote
+        return _current_reading(outlook_closes, page_quote())
+
+    available = bool(np.isfinite(result["percentile"]))
+    current_rating = display_signal_label(result["signal"]) if available else ""
+
+    @st.fragment(run_every="30s")
+    def summary_line():
+        current = latest_reading()
+        if not np.isfinite(current["percentile"]):
+            st.markdown("**Live price unavailable — no current reading.**")
+            return
+        st.markdown(f"**{_long_summary(current['gap'], current['percentile'])}.** {current['basis']}")
+
+    @st.fragment(run_every="30s")
+    def outlook_card():
+        current = latest_reading()
+        now = (display_signal_label(signal_from_percentile(current["percentile"]))
+               if np.isfinite(current["percentile"]) else "")
+        if now != current_rating:
+            st.rerun(scope="app")  # the historical outlook beside it must match
+        _render_outlook_card(current["gap"], current["percentile"], current["basis"])
+
+    summary_line()
 
     long_term, short_term = st.columns(2)
     with long_term:
-        st.markdown(
-            _signal_card(
-                result["percentile"],
-                result["signal"],
-                gap,
-            ),
-            unsafe_allow_html=True,
-        )
-        with st.expander("How the 6–12 month outlook is calculated"):
-            st.write(
-                f"Mean-trendline percentile: {result['percentile']:.1f}% · "
-                f"{abs(gap):.1f}% {'below' if gap < 0 else 'above'} the mean · "
-                f"{basis}"
-            )
-            st.write("Scale: " + " · ".join(band["label"] for band in rating_bands()))
-            st.caption(
-                "The mean trendline is the one on the Backtesting page. The percentile is the share of days "
-                "at or further below that trendline than today's price. "
-                + rating_threshold_description()
-            )
+        outlook_card()
     with short_term:
         if saved is None:
-            render_short_term_signal(outlook_closes)
+            render_short_term_signal(outlook_closes, current_rating=current_rating)
         else:
-            render_short_term_signal(outlook_closes, saved=saved)
+            render_short_term_signal(outlook_closes, saved=saved, current_rating=current_rating)
     chart_slot = st.container()
     if after_chart is not None:
         after_chart()
@@ -288,35 +319,51 @@ def render_landing_signal(price_data, saved=None, quote=None, after_chart=None,
             f"Latest available SOXL quote: ${scenario_price:,.2f} · Observed: {observed}. "
             "Same saved snapshot as the market summary above."
         )
+        render_price_scenario(closes, scenario_price, quote_label)
     else:
-        scenario_price = float(closes.iloc[-1])
-        quote_label = f"Latest quote unavailable; using closing price from {closes.index[-1]:%Y-%m-%d}."
-    render_price_scenario(closes, scenario_price, quote_label)
+        st.warning("Live price unavailable — no price scenario from the current price.")
     render_full_signal_report()
     from signal_scorecard_ui import render_rating_scorecard
-    render_rating_scorecard(outlook_closes, display_signal_label(result["signal"]))
+    render_rating_scorecard(outlook_closes, current_rating)
 
     st.markdown("#### Multi-timeframe overbought/oversold")
-    display = readings.copy()
-    display["Percentile"] = display["Percentile"].map(
-        lambda value: f"{value:.1f}%" if np.isfinite(value) else "N/A"
-    )
-    st.dataframe(
-        display,
-        width="stretch",
-        hide_index=True,
-        column_order=["Timeframe", "Percentile", "Condition"],
-        column_config={
-            "Percentile": st.column_config.TextColumn(
-                help="(Current close − period low) ÷ (period high − period low) × 100"
-            ),
-            "Condition": st.column_config.TextColumn(
-                help="Oversold below 20%; Neutral from 20% through 80%; Overbought above 80%."
-            ),
-        },
-    )
+
+    @st.fragment(run_every="30s")
+    def timeframe_table():
+        from live_market_quote import page_quote
+        current = page_quote() or {}
+        if not current.get("price"):
+            st.warning("Live price unavailable — no current overbought/oversold readings.")
+            return
+        from mean_trend import quote_day
+        day = pd.Timestamp(quote_day(current))
+        series = outlook_closes[outlook_closes.index < day].copy()
+        series.loc[day] = float(current["price"])
+        table, _ = compute_timeframe_readings(
+            pd.DataFrame({"Close": series}), now=datetime(2200, 1, 1))
+        table["Percentile"] = table["Percentile"].map(
+            lambda value: f"{value:.1f}%" if np.isfinite(value) else "N/A"
+        )
+        st.caption(f"At ${float(current['price']):,.2f} · "
+                   f"{current.get('observed_label') or current.get('observed_at')}")
+        st.dataframe(
+            table,
+            width="stretch",
+            hide_index=True,
+            column_order=["Timeframe", "Percentile", "Condition"],
+            column_config={
+                "Percentile": st.column_config.TextColumn(
+                    help="(Current price − period low) ÷ (period high − period low) × 100"
+                ),
+                "Condition": st.column_config.TextColumn(
+                    help="Oversold below 20%; Neutral from 20% through 80%; Overbought above 80%."
+                ),
+            },
+        )
+
+    timeframe_table()
     st.caption(
-        "This table shows where the latest close sits between each period's low and high. "
+        "This table shows where the latest live price sits between each period's low and high. "
         "The 6–12 month outlook above uses the mean trendline instead."
     )
     with st.expander("Calculation and signal thresholds"):

@@ -44,7 +44,8 @@ def headline_price(history, quote):
     if len(prices) and len(dates):
         price = float(prices[-1])
         if isfinite(price) and price > 0:
-            return f"Latest close: {format_asset_price(price)}", f"As of {dates[-1]} · Not a live quote"
+            return ("Live price unavailable",
+                    f"Last daily close {format_asset_price(price)} on {dates[-1]} is not used as the current price")
     return "Current price: unavailable", ""
 
 
@@ -328,7 +329,15 @@ def summary_lines(analysis, scores, position, evidence=None, evidence_present=Fa
     ]
 
 
-def render_stock_readout(history, company_name, analysis, scores, channel=None):
+def _live_deep_dip(analysis, current):
+    """The deep-dip flag at the live price (None when there is no live price)."""
+    if current is None:
+        return None
+    return bool(np.log(current["price"] / current["mean"]) < -CONFIG["buy_zone_sigmas"] * analysis["swing"])
+
+
+def render_stock_readout(history, company_name, analysis, scores, channel=None,
+                         latest_date=None):
     """Render the primary decision facts before any supporting controls."""
     symbol = escape(str(history.get("symbol", "Ticker unavailable")))
     company = escape(str(company_name or "Company name unavailable"))
@@ -394,6 +403,19 @@ def render_stock_readout(history, company_name, analysis, scores, channel=None):
         day, gap, _percentile = position
         direction = "ABOVE" if gap > 0 else "BELOW" if gap < 0 else "ON"
         dated = f"{day}: {abs(gap):.1f}% {direction} the mean"
+
+    # The latest date means "now": measure it from the live price, never the close.
+    is_now = (position is not None and selected == last
+              and (latest_date is None or last >= latest_date))
+    if is_now:
+        import live_state
+        current = live_state.reading(history, quote)
+        if current is None:
+            dated = "Live price unavailable"
+        else:
+            direction = "ABOVE" if current["gap"] > 0 else "BELOW" if current["gap"] < 0 else "ON"
+            dated = (f"Now: {abs(current['gap']):.1f}% {direction} the mean "
+                     f"({current['percentile']:.1f}th percentile) {current['basis']}")
 
     position_note = evidence.get("position_note") if isinstance(evidence, dict) else None
     if position_note and dated and dated != "Insufficient five-year trend history":
@@ -490,13 +512,27 @@ def render_score_details(analysis, scores, style_key, history=None):
     last = date.fromisoformat(analysis["trend_dates"][-1])
     chosen = st.session_state.get(POSITION_DATE, last)
     chosen = min(last, max(first, chosen))
+    is_now = history is not None and chosen == last
+    current = None
+    if is_now:
+        import live_state
+        current = live_state.reading(history)
+        analysis = {**analysis, "deep_dip": _live_deep_dip(analysis, current)}
     with st.expander("Additional model facts"):
         if history is not None:
             position = dated_position(history, analysis, chosen)
+            if current:
+                position = ("now", current["gap"], current["percentile"])
             for label, value in summary_lines(
                 analysis, scores, position, evidence=evidence,
                 evidence_present=evidence_present,
             ):
+                if is_now and label.startswith("Position"):
+                    value = f"{value} · {current['basis']}" if current else "Live price unavailable"
+                    label = "Position now"
+                if is_now and label == "Deep-dip flag":
+                    value = (f"{value} · {current['basis']}" if current
+                             else "Live price unavailable")
                 st.caption(f"{label}: {value}")
     style = st.radio("Score emphasis", ("Steel hands", "Paper hands"),
                      horizontal=True, key=style_key)
@@ -521,7 +557,11 @@ def render_score_details(analysis, scores, style_key, history=None):
     if longest:
         st.write(f"Largest weighted excursion: {longest['size']:.4f} log-years; "
                  f"{longest['years']:.2f} years, up to {longest['maximum_gap_pct']:.1f}% away.")
-    st.write("Clearly below the mean." if analysis["deep_dip"] else "Not currently clearly below the mean.")
+    if analysis["deep_dip"] is None:
+        st.write("Live price unavailable — cannot say whether it is clearly below the mean now.")
+    else:
+        below = "Clearly below the mean." if analysis["deep_dip"] else "Not currently clearly below the mean."
+        st.write(f"{below} {current['basis']}" if current else below)
     if analysis["range_tradeable"]:
         st.write("Range-tradeable: buy only when clearly below the mean.")
     st.caption("Ranking scores are heuristic scores, not probabilities.")

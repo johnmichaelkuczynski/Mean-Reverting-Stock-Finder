@@ -91,10 +91,8 @@ render_period_return_strip(pd.DataFrame(
 
 
 def test_rendered_strip_changes_from_loss_to_unavailable_without_reusing_old_gain():
-    from tiingo_market_data import TiingoError
     live = quote(observed_at=datetime.now(timezone.utc).isoformat())
-    with patch("live_market_quote.fetch_live_quote",
-               side_effect=[live, TiingoError("temporarily unavailable"), live]):
+    with patch("live_market_quote.page_quote", side_effect=[live, None, live]):
         app = AppTest.from_string(STRIP_APP, default_timeout=10).run()
         daily = next(m.value for m in app.markdown if ">Today</div>" in m.value)
         assert "−21.6%" in daily

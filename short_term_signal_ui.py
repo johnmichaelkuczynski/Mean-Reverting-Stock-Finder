@@ -11,8 +11,8 @@ REPORT_PATH = Path(__file__).parent / "reports/signal_validation/report.html"
 
 
 @st.cache_data(show_spinner=False, max_entries=32)
-def _earliest_outlook(closes):
-    return earliest_historical_outlook(closes)
+def _earliest_outlook(closes, rating=None):
+    return earliest_historical_outlook(closes, rating=rating)
 
 
 def toggle_full_report():
@@ -32,7 +32,7 @@ def render_full_signal_report():
     components.html(REPORT_PATH.read_text(encoding="utf-8"), height=760, scrolling=True)
 
 
-def render_short_term_signal(closes, saved=None):
+def render_short_term_signal(closes, saved=None, current_rating=None):
     manifest = None
     try:
         manifest = saved["manifest"] if saved else load_manifest()
@@ -40,7 +40,10 @@ def render_short_term_signal(closes, saved=None):
     except Exception:
         rating = "NO EDGE"
     passed = bool(manifest and manifest.get("passed"))
-    outlook = _earliest_outlook(closes)
+    if current_rating == "":
+        st.warning("Live price unavailable — no current historical outlook.")
+        return
+    outlook = _earliest_outlook(closes, current_rating)
     selected = outlook["selected"]
     if selected:
         label = selected["label"].upper()

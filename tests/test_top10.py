@@ -87,6 +87,12 @@ def test_top10_page_renders_saved_snapshot_and_enforces_access(monkeypatch):
             },
         ],
     }
+    current = {"gap": -59.6, "percentile": 1.0, "basis": "at $30.00 · today"}
+    monkeypatch.setattr("top10_workspace._history", lambda symbol: {"symbol": symbol, "prices": [30.0]})
+    monkeypatch.setattr("top10_workspace.live_state.reading", lambda history: current)
+    monkeypatch.setattr("top10_workspace._at_threshold", lambda symbol, pct: {"1Y": 0.94, "3Y": 1.822})
+    monkeypatch.setattr("top10_workspace.analyze_evidence", lambda history: {})
+    monkeypatch.setattr("top10_workspace.live_state.keep_current", lambda symbols: None)
     with patch("top10_workspace.load_top10_snapshot", return_value=sample_snap):
         app = AppTest.from_string("""
 from top10_workspace import render_top10_workspace

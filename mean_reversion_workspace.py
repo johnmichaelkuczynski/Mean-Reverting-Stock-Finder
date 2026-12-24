@@ -8,6 +8,7 @@ import math
 import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
+import live_state
 
 from mean_reversion_channels import CHANNELS, channel_readout, hit_probability, fit_channel
 from mean_reversion_chart import render_channel_chart
@@ -433,9 +434,10 @@ def _make_figure(primary, comparisons, model, readouts):
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def _cached_future_figure(primary, comparisons, end_date):
+def _cached_future_figure(primary, comparisons, end_date, price):
     """Prepare the same fitted bands/odds once for browser-local range changes."""
-    model = _cached_channel(primary, end_date)
+    model = live_state.live_model(_cached_channel(primary, end_date),
+                                  None if price is None else {"price": price})
     return _make_figure(primary, comparisons, model, []).to_plotly_json()
 
 
@@ -453,7 +455,8 @@ def _future_control_payload(primary, comparisons, full_primary=None):
         "error": st.session_state.get(_CONTROL_ERROR),
     }
     try:
-        future_figure = _cached_future_figure(primary, comparisons, maximum.isoformat())
+        future_figure = _cached_future_figure(primary, comparisons, maximum.isoformat(),
+                                              (live_state.reading(primary) or {}).get("price"))
         # Normalize Plotly's optional numpy arrays to ordinary component JSON.
         import json
         from plotly.utils import PlotlyJSONEncoder
@@ -490,8 +493,9 @@ def _cached_reversion_evidence(primary):
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def _cached_risk_metrics(primary, adf_pvalue, verdict):
-    return compute_history_risk_metrics(primary, adf_pvalue=adf_pvalue, verdict=verdict)
+def _cached_risk_metrics(primary, adf_pvalue, verdict, current_gap):
+    return compute_history_risk_metrics(primary, adf_pvalue=adf_pvalue, verdict=verdict,
+                                        current_gap=current_gap)
 
 
 def _winner_reading(primary):
@@ -658,20 +662,27 @@ def render_mean_reversion_workspace():
                 st.session_state[_DATE_INPUT] = value
                 model = _cached_channel(primary, value.isoformat())
         selected = value
+        current = live_state.reading(primary)
+        model = live_state.live_model(model, current)
         rows = channel_readout(model, selected) if model.get("has_mean") else []
 
     if primary:
         render_stock_readout(
             primary, _cached_company_name(primary["symbol"]), reading[0], reading[1],
             channel=model,
+            latest_date=date.fromisoformat(full_primary["dates"][-1]) if full_primary else None,
         )
+        live_state.keep_current([primary["symbol"]])
         _ev = (reading[0] or {}).get("mean_reversion_evidence") or {}
         st.markdown(
             render_risk_metrics_table_html(
-                _cached_risk_metrics(primary, _ev.get("adf_pvalue"), _ev.get("verdict"))
+                _cached_risk_metrics(primary, _ev.get("adf_pvalue"), _ev.get("verdict"),
+                                     round(current["gap"], 1) if current else None)
             ),
             unsafe_allow_html=True,
         )
+        st.caption(f"Sharpe and Kelly {current['basis']}" if current
+                   else "Sharpe and Kelly: live price unavailable.")
         projection_date, projection_shortcut, projection_restore = st.columns(
             [4, 1.2, 1.4], vertical_alignment="bottom",
         )

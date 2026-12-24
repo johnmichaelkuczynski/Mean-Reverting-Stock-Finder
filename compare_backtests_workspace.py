@@ -9,6 +9,7 @@ import numpy as np
 import plotly.graph_objects as go
 from plotly.utils import PlotlyJSONEncoder
 import streamlit as st
+import live_state
 
 from backtesting_engine import (
     _fmt_signed_pct,
@@ -469,8 +470,9 @@ def _make_figure(primary, comparisons, model, show_lines=True):
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def _cached_future_figure(primary, comparisons, end_date, show_lines):
-    model = _cached_channel(primary, end_date)
+def _cached_future_figure(primary, comparisons, end_date, show_lines, price):
+    model = live_state.live_model(_cached_channel(primary, end_date),
+                                  None if price is None else {"price": price})
     return _make_figure(primary, comparisons, model, show_lines=show_lines).to_plotly_json()
 
 
@@ -488,7 +490,8 @@ def _future_control_payload(primary, comparisons, show_lines, *, ack_key=_CONTRO
         "error": st.session_state.get(err_key),
     }
     try:
-        future_figure = _cached_future_figure(primary, comparisons, maximum.isoformat(), show_lines)
+        future_figure = _cached_future_figure(primary, comparisons, maximum.isoformat(), show_lines,
+                                              (live_state.reading(primary) or {}).get("price"))
         future_figure = json.loads(json.dumps(future_figure, cls=PlotlyJSONEncoder))
     except ValueError:
         future_figure = None
@@ -505,7 +508,8 @@ def build_ticker_comparison_snapshot(history):
     """Collect existing evidence, channel, backtest, and reversion-adjusted outputs for one ticker."""
     last = date.fromisoformat(history["dates"][-1])
     model = _cached_channel(history, last.isoformat())
-    _, current_gap, _ = chart_position(history, model, last)
+    current = live_state.reading(history)
+    current_gap = current["gap"] if current else None
     evidence = _cached_evidence(history)
     adf_pvalue = evidence.get("adf_pvalue")
     is_oversold = current_gap is not None and float(current_gap) < 0.0
@@ -525,6 +529,7 @@ def build_ticker_comparison_snapshot(history):
         "adf_pvalue": adf_pvalue,
         "slope_pct": model.get("slope_pct"),
         "current_gap": float(current_gap) if current_gap is not None else None,
+        "basis": current["basis"] if current else live_state.UNAVAILABLE,
         "is_oversold": is_oversold,
         "backtest": backtest,
         "adjusted": adjusted,
@@ -575,6 +580,8 @@ def render_compare_backtests_table_html(snap_a, snap_b):
     adj_a, adj_b = _horizon_map(snap_a.get("adjusted")), _horizon_map(snap_b.get("adjusted"))
 
     def _bt_text_and_val(snap, hmap, horizon, field, formatter):
+        if snap.get("current_gap") is None:
+            return "live price unavailable", None
         if not snap.get("is_oversold"):
             return "not oversold", None
         row = hmap.get(horizon)
@@ -620,16 +627,23 @@ def render_compare_backtests_table_html(snap_a, snap_b):
     gap_a, gap_b = snap_a["current_gap"], snap_b["current_gap"]
     rows.append(_row_pair(
         "Current % vs mean",
-        f"{float(gap_a):+.1f}%" if _is_finite_num(gap_a) else "—", gap_a,
-        f"{float(gap_b):+.1f}%" if _is_finite_num(gap_b) else "—", gap_b,
+        f"{float(gap_a):+.1f}%" if _is_finite_num(gap_a) else live_state.UNAVAILABLE, gap_a,
+        f"{float(gap_b):+.1f}%" if _is_finite_num(gap_b) else live_state.UNAVAILABLE, gap_b,
         higher_is_better=False,
+    ))
+    rows.append(_row_pair(
+        "Price and time used",
+        snap_a.get("basis", live_state.UNAVAILABLE), None,
+        snap_b.get("basis", live_state.UNAVAILABLE), None,
     ))
 
     # 5. Episodes at >= current deviation
     ep_a_val = snap_a["backtest"]["episode_count"] if snap_a.get("is_oversold") and snap_a.get("backtest") else None
     ep_b_val = snap_b["backtest"]["episode_count"] if snap_b.get("is_oversold") and snap_b.get("backtest") else None
-    ep_a_txt = str(ep_a_val) if ep_a_val is not None else "not oversold"
-    ep_b_txt = str(ep_b_val) if ep_b_val is not None else "not oversold"
+    ep_a_txt = str(ep_a_val) if ep_a_val is not None else (
+        "not oversold" if gap_a is not None else "live price unavailable")
+    ep_b_txt = str(ep_b_val) if ep_b_val is not None else (
+        "not oversold" if gap_b is not None else "live price unavailable")
     rows.append(_row_pair(
         "Episodes at ≥ current deviation",
         ep_a_txt, ep_a_val, ep_b_txt, ep_b_val,
@@ -821,24 +835,29 @@ def _render_secondary_backtest_and_chart(secondary):
         st.session_state[_DATE_INPUT_B] = value
         model = _cached_channel(secondary, value.isoformat())
     selected = value
+    current = live_state.reading(secondary)
+    model = live_state.live_model(model, current)
     rows = channel_readout(model, selected) if model.get("has_mean") else []
-    _, current_gap, _ = chart_position(secondary, model, last)
+    current_gap = current["gap"] if current else None
     adf_pvalue = _cached_adf_pvalue(secondary)
 
-    if current_gap is not None:
+    if secondary:
         symbol = escape(str(secondary["symbol"]))
         company = escape(str(_cached_company_name(secondary["symbol"])))
         quote = _current_quote(str(secondary["symbol"]))
         price_text, price_time = headline_price(secondary, quote)
         day_change, day_context = headline_day_change(secondary, quote)
-        if current_gap < 0:
-            position_line = f"Currently {abs(current_gap):.1f}% BELOW its mean trendline"
+        if current_gap is None:
+            position_line = "Live price unavailable — no current % above or below the mean"
+            position_color = "#334155"
+        elif current_gap < 0:
+            position_line = f"Currently {abs(current_gap):.1f}% BELOW its mean trendline {current['basis']}"
             position_color = "#166534"
         elif current_gap > 0:
-            position_line = f"Currently {abs(current_gap):.1f}% ABOVE its mean trendline (not currently oversold)"
+            position_line = f"Currently {abs(current_gap):.1f}% ABOVE its mean trendline (not currently oversold) {current['basis']}"
             position_color = "#991b1b"
         else:
-            position_line = "Currently ON its mean trendline"
+            position_line = f"Currently ON its mean trendline {current['basis']}"
             position_color = "#334155"
 
         st.markdown(
@@ -853,13 +872,13 @@ def _render_secondary_backtest_and_chart(secondary):
             """,
             unsafe_allow_html=True,
         )
-        if current_gap < 0:
+        if current_gap is not None and current_gap < 0:
             oversold_now = round(abs(float(current_gap)), 1)
             top_result = _cached_oversold_backtest(secondary, oversold_now)
             st.markdown(
                 render_backtest_readout_html(
                     top_result,
-                    f"Historical profit when bought at least {oversold_now:.1f}% below the mean trendline",
+                    f"Historical profit when bought at least {oversold_now:.1f}% below the mean trendline {current['basis']}",
                 ),
                 unsafe_allow_html=True,
             )
@@ -878,6 +897,7 @@ def _render_secondary_backtest_and_chart(secondary):
                     st.dataframe(top_result["episodes"], hide_index=True, use_container_width=True)
         else:
             st.caption(
+                "Live price unavailable — no current oversold backtest. " if current_gap is None else
                 f"{secondary['symbol']} is currently above its mean trendline. "
                 "Use the custom oversold box below the chart to backtest any % below the mean."
             )
@@ -1048,25 +1068,35 @@ def render_compare_backtests_workspace():
             st.session_state[_DATE_INPUT] = value
             model = _cached_channel(primary, value.isoformat())
         selected = value
+        current = live_state.reading(primary)
+        model = live_state.live_model(model, current)
         rows = channel_readout(model, selected) if model.get("has_mean") else []
-        _, current_gap, _ = chart_position(primary, model, last)
+        current_gap = current["gap"] if current else None
         adf_pvalue = _cached_adf_pvalue(primary)
 
+    if primary:
+        live_state.keep_current([
+            item["symbol"] for item in (primary, st.session_state.get(_SECONDARY)) if item
+        ])
+
     # 1. Current distance below mean trendline + historical profit readout
-    if primary and current_gap is not None:
+    if primary:
         symbol = escape(str(primary["symbol"]))
         company = escape(str(_cached_company_name(primary["symbol"])))
         quote = _current_quote(str(primary["symbol"]))
         price_text, price_time = headline_price(primary, quote)
         day_change, day_context = headline_day_change(primary, quote)
-        if current_gap < 0:
-            position_line = f"Currently {abs(current_gap):.1f}% BELOW its mean trendline"
+        if current_gap is None:
+            position_line = "Live price unavailable — no current % above or below the mean"
+            position_color = "#334155"
+        elif current_gap < 0:
+            position_line = f"Currently {abs(current_gap):.1f}% BELOW its mean trendline {current['basis']}"
             position_color = "#166534"
         elif current_gap > 0:
-            position_line = f"Currently {abs(current_gap):.1f}% ABOVE its mean trendline (not currently oversold)"
+            position_line = f"Currently {abs(current_gap):.1f}% ABOVE its mean trendline (not currently oversold) {current['basis']}"
             position_color = "#991b1b"
         else:
-            position_line = "Currently ON its mean trendline"
+            position_line = f"Currently ON its mean trendline {current['basis']}"
             position_color = "#334155"
 
         st.markdown(
@@ -1088,13 +1118,13 @@ def render_compare_backtests_workspace():
             """,
             unsafe_allow_html=True,
         )
-        if current_gap < 0:
+        if current_gap is not None and current_gap < 0:
             oversold_now = round(abs(float(current_gap)), 1)
             top_result = _cached_oversold_backtest(primary, oversold_now)
             st.markdown(
                 render_backtest_readout_html(
                     top_result,
-                    f"Historical profit when bought at least {oversold_now:.1f}% below the mean trendline",
+                    f"Historical profit when bought at least {oversold_now:.1f}% below the mean trendline {current['basis']}",
                 ),
                 unsafe_allow_html=True,
             )
@@ -1111,6 +1141,7 @@ def render_compare_backtests_workspace():
                     st.dataframe(top_result["episodes"], hide_index=True, use_container_width=True)
         else:
             st.caption(
+                "Live price unavailable — no current oversold backtest. " if current_gap is None else
                 f"{primary['symbol']} is currently above its mean trendline. "
                 "Use the custom oversold box below the chart to backtest any % below the mean."
             )

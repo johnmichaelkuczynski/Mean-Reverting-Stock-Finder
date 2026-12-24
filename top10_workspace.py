@@ -1,12 +1,20 @@
 """Top 10 page: displays the saved nightly Top 10 list with zero live computation."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from html import escape
 import streamlit as st
 
-from backtesting_engine import _fmt_signed_pct
-from risk_metrics import format_kelly, format_sharpe, format_volatility
+import live_state
+
+from backtesting_engine import (
+    _fmt_signed_pct,
+    backtest_oversold_level,
+    compute_reversion_adjusted_returns,
+)
+from mean_reversion_evidence import analyze_evidence
+from risk_metrics import compute_risk_metrics, format_kelly, format_sharpe, format_volatility
 from stock_chart_api import load_stock_history
 from ticker_access import has_full_access, render_ticker_unlock
 from top10_store import load_top10_snapshot
@@ -64,8 +72,49 @@ def _open_in_backtesting(symbol: str):
         st.switch_page(target)
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def _history(symbol):
+    return load_stock_history(symbol, start_date="1900-01-01", tiingo_only=True)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _at_threshold(symbol, oversold_pct):
+    """The backtest-derived columns for buying at least this far below the mean."""
+    history = _history(symbol)
+    adf_pvalue = analyze_evidence(history).get("adf_pvalue")
+    result = backtest_oversold_level(history, oversold_pct)
+    if not result.get("episode_count"):
+        return {}
+    adjusted = compute_reversion_adjusted_returns(result, adf_pvalue)
+    return {h["short_label"]: h["adjusted"] for h in adjusted.get("horizons") or []}
+
+
+def _live_row(item):
+    """A saved Top 10 row with its current-state figures taken from the live price."""
+    symbol = str(item.get("ticker") or "")
+    row = {**item, "pct_text": "Live price unavailable", "basis": "",
+           "adjusted_1y": None, "adjusted_3y": None, "sharpe_1y": None, "kelly_fraction": None}
+    try:
+        current = live_state.reading(_history(symbol))
+        if current is None:
+            return row
+        direction = "below" if current["gap"] < 0 else "above"
+        row.update(pct_text=f"{abs(current['gap']):.1f}% {direction}", basis=current["basis"])
+        threshold = round(abs(current["gap"]), 1) if current["gap"] < 0 else 0
+        if threshold > 0:
+            horizons = _at_threshold(symbol, threshold)
+            risk = compute_risk_metrics(
+                _history(symbol)["prices"], horizons.get("1Y"), verdict=item.get("verdict"),
+                adf_pvalue=analyze_evidence(_history(symbol)).get("adf_pvalue"))
+            row.update(adjusted_1y=horizons.get("1Y"), adjusted_3y=horizons.get("3Y"),
+                       sharpe_1y=risk["sharpe_1y"], kelly_fraction=risk["kelly_fraction"])
+    except Exception:
+        row["pct_text"] = "Unavailable"
+    return row
+
+
 def render_top10_workspace():
-    """Render the Top 10 page from the saved nightly snapshot only."""
+    """The saved nightly Top 10 list, with current figures from live prices."""
     if not has_full_access():
         render_ticker_unlock("Top 10")
         return
@@ -95,20 +144,25 @@ def render_top10_workspace():
     run_date = str(snapshot.get("run_date") or "—")
     st.markdown(f'<div class="t10-updated">Updated: {run_date}</div>', unsafe_allow_html=True)
 
+    live_state.keep_current([item.get("ticker") for item in snapshot["items"][:10]])
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        live_rows = list(pool.map(_live_row, snapshot["items"][:10]))
+
     col_widths = [0.45, 0.95, 2.0, 1.05, 1.8, 1.05, 1.05, 1.05, 0.95, 1.05]
     headers = [
-        "#", "Ticker", "Name", "% Below Mean", "Verdict",
+        "#", "Ticker", "Name", "% vs Mean (live)", "Verdict",
         "Adjusted 1Y", "Adjusted 3Y", "Volatility (ann.)", "Sharpe (1Y)", "Kelly fraction",
     ]
     hdr_cols = st.columns(col_widths)
     for col, title in zip(hdr_cols, headers):
         col.markdown(f'<div class="t10-hdr">{title}</div>', unsafe_allow_html=True)
 
-    for idx, item in enumerate(snapshot["items"][:10], start=1):
+    for idx, item in enumerate(live_rows, start=1):
         sym = str(item.get("ticker") or "")
         name = str(item.get("name") or sym)
-        pct_below = item.get("pct_below_mean")
-        pct_text = f"{float(pct_below):.1f}%" if pct_below is not None else "—"
+        pct_text = item["pct_text"]
+        if item["basis"]:
+            pct_text += f'<br><small>{escape(item["basis"])}</small>'
         verdict = str(item.get("verdict") or "—")
         adj_1y = _fmt_signed_pct(item.get("adjusted_1y"))
         adj_3y = _fmt_signed_pct(item.get("adjusted_3y"))

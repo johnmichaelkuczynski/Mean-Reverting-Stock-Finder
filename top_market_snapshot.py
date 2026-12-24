@@ -135,11 +135,10 @@ def _price_card(label, value, css_class):
 
 @st.fragment(run_every="60s")
 def render_market_snapshot(price_data, quote=None, refresh_quotes=False, saved=None):
-    from tiingo_market_data import TiingoError
-    try:
-        from live_market_quote import fetch_live_quote
-        quote = fetch_live_quote()
-    except (TiingoError, OSError):
+    from live_market_quote import page_quote
+    quote = page_quote()
+    if not quote:
+        st.warning("Live price unavailable.")
         return
     snapshot = compute_market_snapshot(price_data, quote=quote)
     if snapshot is None:

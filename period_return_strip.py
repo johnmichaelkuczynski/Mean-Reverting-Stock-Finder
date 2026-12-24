@@ -1,4 +1,5 @@
 """Independently refreshed existing return cards, without rerendering charts."""
+from datetime import datetime
 from html import escape
 
 import streamlit as st
@@ -38,17 +39,20 @@ def _fmt_dollar(dollar):
 
 @st.fragment(run_every="20s")
 def render_period_return_strip(data):
-    from live_market_quote import fetch_live_quote
-    from tiingo_market_data import TiingoError
-    try:
-        quote = fetch_live_quote()
-    except (TiingoError, OSError):
-        quote = None
+    from live_market_quote import page_quote
+    quote = page_quote()
     view, rows = period_returns(data, quote)
+    if view["price"] is None and (quote or {}).get("price"):
+        # Market closed: the header's price is still the current one, shown with its time.
+        observed = datetime.fromisoformat(quote["observed_at"].replace("Z", "+00:00"))
+        view, rows = period_returns(data, {**quote, "stale": False}, now=observed)
     latest_date = (
         quote.get("session", "") if view["price"] is not None
-        else data.index[-1].strftime("%Y-%m-%d")
+        else "live price unavailable"
     )
+    if view["price"] is None:
+        # No live price: no horizon may be measured from the last close instead.
+        rows = [(label, None, None) for label, _, _ in rows]
     price_cols = st.columns([1.4] + [1] * len(rows))
     with price_cols[0]:
         display = f'${view["price"]:,.2f}' if view["price"] is not None else "Price unavailable"

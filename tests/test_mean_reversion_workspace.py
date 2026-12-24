@@ -331,7 +331,7 @@ def test_top_readout_has_identity_individual_facts_scores_and_selected_date():
     assert "Mean-reverting: YES" not in facts
     assert "Mean trend: UP" in facts
     assert "Annualized slope: +" in facts
-    assert "Position: 2026-11-18:" in facts
+    assert "Position: Live price unavailable" in facts  # never the last close
     assert "color: #111" in facts
     assert "font-size: clamp(" in facts
     assert facts.index("TICKER:") < facts.index("Verdict:") < facts.index("Pull:")
@@ -360,7 +360,10 @@ def test_nonwinner_verdict_is_the_first_page_fact_and_tracks_replacement():
     assert "Mean trend: NOT UP" in top_facts(app)
 
 
-def test_channel_panel_receives_one_set_of_real_targets_and_readable_hover_data():
+def test_channel_panel_receives_one_set_of_real_targets_and_readable_hover_data(monkeypatch):
+    import mean_reversion_readout
+    monkeypatch.setattr(mean_reversion_readout, "_current_quote", lambda symbol: {
+        "price": 100.0, "observed_at": "2026-11-19T15:00:00+00:00"})
     app = AppTest.from_string(SCRIPT, default_timeout=15).run()
     assert not app.exception
     payload = chart_args(app)
