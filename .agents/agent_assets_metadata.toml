@@ -1034,3 +1034,59 @@ mtime_ms = 1797476570255
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:b0d92c61-69e9-4427-b00c-62f99328260c/46465020-bd29-4691-9172-a89f7d4c1a99/6505afde-11d0-46be-9667-27e12923797c"
 storage_version_token = "1797476594706348"
 content_type = "video/mp4"
+
+[[outputs]]
+id = "-4FGvuDPgShRtF3i_d_T2"
+uri = "file://screenshots/tqqq-page.png"
+type = "image"
+title = "TQQQ page (development)"
+description = "Outlook card, benchmark quotes and full price chart"
+logical_id = "7c602dc8-f661-4689-939f-2b740c9ab1ab"
+content_hash = "sha256:6c0193695f37d2d6ae223ef73e3b20e7b4f7a45dcf38e8242221b1b033a4549a"
+size = 224628
+mtime_ms = 1798135997546
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:b0d92c61-69e9-4427-b00c-62f99328260c/7c602dc8-f661-4689-939f-2b740c9ab1ab/3e354d6d-15bb-43f3-9efe-2a5a667c883d"
+storage_version_token = "1798136020371650"
+content_type = "image/png"
+
+[[outputs]]
+id = "j-L7s07g72LZZoxlj1bmV"
+uri = "file://screenshots/soxl-page.png"
+type = "image"
+title = "SOXL page (development)"
+description = "Outlook card, benchmark quotes and full price chart"
+logical_id = "51897bfb-e1b8-4c7d-82ac-3025b10d4aa7"
+content_hash = "sha256:58434d024de85328096cd046255323e88688d3b431caea03032b5b14d1e95fe9"
+size = 229628
+mtime_ms = 1798135993362
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:b0d92c61-69e9-4427-b00c-62f99328260c/51897bfb-e1b8-4c7d-82ac-3025b10d4aa7/b4a5bc87-8026-412c-b9a2-b570fee0ebea"
+storage_version_token = "1798136021045848"
+content_type = "image/png"
+
+[[outputs]]
+id = "v1IHzXZyIdpFuwC8oGDzo"
+uri = "file://screenshots/tqqq-since-october.png"
+type = "image"
+title = "TQQQ chart since October"
+description = "Price line through Dec 24"
+logical_id = "29f35f91-80aa-45ce-be72-4ad561740476"
+content_hash = "sha256:d72c80313d98350c99667c77b7c179c1d0b6ef7b9fe36d7dc5d2b1906eb40f99"
+size = 89258
+mtime_ms = 1798136001314
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:b0d92c61-69e9-4427-b00c-62f99328260c/29f35f91-80aa-45ce-be72-4ad561740476/c2d3d1e3-da62-4274-9454-5817651e7b64"
+storage_version_token = "1798136021622805"
+content_type = "image/png"
+
+[[outputs]]
+id = "Q_Ro7gFHKhaVvD-XqgEWJ"
+uri = "file://screenshots/soxl-since-october.png"
+type = "image"
+title = "SOXL chart since October"
+description = "Price line through Dec 24"
+logical_id = "104513ce-96c7-491c-bd4e-0fd5f0d49f3e"
+content_hash = "sha256:0d6bd4c56eb692115a262e0619451e758e0a9a8c99143a42f0f907e6a97192cb"
+size = 89103
+mtime_ms = 1798135996654
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:b0d92c61-69e9-4427-b00c-62f99328260c/104513ce-96c7-491c-bd4e-0fd5f0d49f3e/59570390-3097-4701-ac49-bb7a39ed4b4d"
+storage_version_token = "1798136022176907"
+content_type = "image/png"

@@ -219,6 +219,16 @@ def render_landing_signal(price_data, saved=None, quote=None, after_chart=None,
     latest = mean_percentiles(outlook_closes).iloc[-1] if len(outlook_closes) else None
     gap = float(latest["gap"]) if latest is not None else np.nan
     percentile = float(latest["percentile"]) if latest is not None else np.nan
+    basis = (f"Close through {outlook_closes.index[-1]:%Y-%m-%d}"
+             if len(outlook_closes) else "")
+    # The card ranks the live price; the last close is only the fallback.
+    live = (quote or {}).get("price")
+    if np.isfinite(percentile) and live and np.isfinite(float(live)) and float(live) > 0:
+        from mean_trend import live_reading
+        day = pd.Timestamp(quote["observed_at"]).tz_convert("America/New_York").date()
+        gap, percentile = live_reading(outlook_closes, float(live), day)
+        basis = (f"Live price ${float(live):,.2f} on {day} · compared with daily closes "
+                 f"through {outlook_closes[outlook_closes.index < pd.Timestamp(day)].index[-1]:%Y-%m-%d}")
     result = {"percentile": percentile, "signal": signal_from_percentile(percentile)}
     if closes.empty or not np.isfinite(result["percentile"]):
         st.warning("The daily SOXL signal is unavailable until price history loads.")
@@ -253,12 +263,12 @@ def render_landing_signal(price_data, saved=None, quote=None, after_chart=None,
             st.write(
                 f"Mean-trendline percentile: {result['percentile']:.1f}% · "
                 f"{abs(gap):.1f}% {'below' if gap < 0 else 'above'} the mean · "
-                f"Close through {outlook_closes.index[-1]:%Y-%m-%d}"
+                f"{basis}"
             )
             st.write("Scale: " + " · ".join(band["label"] for band in rating_bands()))
             st.caption(
                 "The mean trendline is the one on the Backtesting page. The percentile is the share of days "
-                "at or further below that trendline than the latest close. "
+                "at or further below that trendline than today's price. "
                 + rating_threshold_description()
             )
     with short_term:
