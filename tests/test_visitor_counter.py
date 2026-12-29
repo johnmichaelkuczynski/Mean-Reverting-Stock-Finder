@@ -1,3 +1,5 @@
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -11,8 +13,13 @@ from visitor_counter import anonymous_visitor_id, normalize_visitor_id
 
 
 @pytest.fixture(autouse=True)
-def isolated_verified_count(monkeypatch):
+def isolated_verified_count(monkeypatch, tmp_path):
     monkeypatch.setattr(visitor_counter, "_last_verified_counts", None)
+    monkeypatch.setattr(visitor_counter, "_restored_from_disk", False)
+    monkeypatch.setattr(visitor_counter, "_SAVED_COUNTS", tmp_path / "count.json")
+    # Make every rerun due, so tests do not sleep through retry delays.
+    monkeypatch.setattr(visitor_counter, "REFRESH_SECONDS", 0)
+    monkeypatch.setattr(visitor_counter, "RETRY_SECONDS", (0,))
     visitor_counter.get_visit_counts.clear()
 
 
@@ -79,7 +86,7 @@ def test_public_counter_is_fixed_in_corner_without_requiring_login():
     markup = app.markdown[0].value
     assert "Visitors <strong>1,234</strong>" in markup
     assert "position: fixed" in markup
-    assert "top: 3.25rem" in markup
+    assert "top: 4rem" in markup
     assert "right: 1rem" in markup
     record.assert_called_once()
     source = Path("main.py").read_text()
@@ -184,3 +191,60 @@ def test_pool_compatible_timeouts_are_transaction_local_not_startup_options():
         "SET LOCAL statement_timeout = 5000",
         "SET LOCAL lock_timeout = 3000",
     ]
+
+def _restart_process():
+    visitor_counter._last_verified_counts = None
+    visitor_counter._restored_from_disk = False
+    visitor_counter.get_visit_counts.clear()
+
+
+def test_restart_during_outage_shows_saved_count_then_fresh_database_value():
+    with patch("visitor_counter.record_visit", return_value=(44, 11)):
+        AppTest.from_string(COUNTER_SCRIPT).run()
+    _restart_process()
+    with patch("visitor_counter.record_visit", side_effect=RuntimeError("offline")), \
+         patch("visitor_counter.get_visit_counts", side_effect=RuntimeError("offline")):
+        app = AppTest.from_string(COUNTER_SCRIPT).run()
+    assert "Visitors <strong>11</strong>" in app.markdown[0].value
+    # A restored number never outranks what the database says now.
+    with patch("visitor_counter.record_visit", return_value=(5, 3)):
+        app.button[0].click().run()
+    assert "Visitors <strong>3</strong>" in app.markdown[0].value
+
+
+def test_slow_connection_does_not_hold_the_page_and_records_once(monkeypatch):
+    monkeypatch.setattr(visitor_counter, "FIRST_WAIT_SECONDS", 0.05)
+    release = threading.Event()
+
+    def slow_record(*_):
+        release.wait(5)
+        return (20, 6)
+
+    with patch("visitor_counter.record_visit", side_effect=slow_record) as record:
+        started = time.monotonic()
+        app = AppTest.from_string(COUNTER_SCRIPT).run()
+        assert time.monotonic() - started < 4
+        assert "Visitors <strong>unavailable</strong>" in app.markdown[0].value
+        app.button[0].click().run()
+        release.set()
+        app.session_state["_visitor_job"].result(timeout=5)
+        app.button[0].click().run()
+    assert not app.exception
+    assert "Visitors <strong>6</strong>" in app.markdown[0].value
+    record.assert_called_once()
+
+
+def test_failed_attempt_is_retried_after_seconds_not_a_minute(monkeypatch):
+    monkeypatch.setattr(visitor_counter, "RETRY_SECONDS", (3, 6))
+    now = [1000.0]
+    with patch("visitor_counter.time.monotonic", side_effect=lambda: now[0]), \
+         patch("visitor_counter.record_visit",
+               side_effect=[RuntimeError("offline"), (8, 2)]) as record, \
+         patch("visitor_counter.get_visit_counts", side_effect=RuntimeError("offline")):
+        app = AppTest.from_string(COUNTER_SCRIPT).run()
+        app.button[0].click().run()
+        assert record.call_count == 1
+        now[0] += 3.1
+        app.button[0].click().run()
+    assert record.call_count == 2
+    assert "Visitors <strong>2</strong>" in app.markdown[0].value

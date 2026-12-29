@@ -1,27 +1,69 @@
 import hashlib
 import hmac
+import json
 import logging
 import os
+import tempfile
 import threading
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import closing
+from pathlib import Path
 
 import psycopg2
 import streamlit as st
 from database_config import database_url
 
+REFRESH_SECONDS = 60
+RETRY_SECONDS = (3, 6, 12, 30, 60)
+# How long a page run may wait for the database before showing what it has.
+FIRST_WAIT_SECONDS = 1.0
+KNOWN_WAIT_SECONDS = 0.1
+
+_SAVED_COUNTS = Path(tempfile.gettempdir()) / "soxl-last-visitor-count.json"
 _last_verified_counts = None
+_restored_from_disk = False
 _counts_lock = threading.Lock()
+_database_jobs = ThreadPoolExecutor(max_workers=4, thread_name_prefix="visitor-counter")
+
+
+def _read_saved_counts():
+    try:
+        total, unique = json.loads(_SAVED_COUNTS.read_text())
+        if type(total) is int and type(unique) is int and total >= 0 and unique >= 0:
+            return total, unique
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
+
+
+def _save_counts(counts):
+    try:
+        temporary = _SAVED_COUNTS.with_suffix(".tmp")
+        temporary.write_text(json.dumps(counts))
+        os.replace(temporary, _SAVED_COUNTS)
+    except OSError:
+        logging.warning("Visitor counter could not save the last verified count")
 
 
 def _remember_counts(counts):
     """Only retain actual database observations, never an invented total."""
-    global _last_verified_counts
+    global _last_verified_counts, _restored_from_disk
     with _counts_lock:
+        if _last_verified_counts is None:
+            _last_verified_counts = _read_saved_counts()
+            _restored_from_disk = _last_verified_counts is not None
+        # A fresh observation always replaces a restored one. Within this
+        # process, an older cached read cannot reduce a newer recorded count.
         if counts is not None and (
-            _last_verified_counts is None or counts[0] >= _last_verified_counts[0]
+            _last_verified_counts is None
+            or _restored_from_disk
+            or counts[0] >= _last_verified_counts[0]
         ):
             _last_verified_counts = counts
+            _restored_from_disk = False
+            _save_counts(counts)
         return _last_verified_counts
 
 
@@ -181,7 +223,36 @@ def record_visit(visitor_id, session_id):
             raise
 
 
-@st.fragment(run_every="60s")
+def _sync_counts(visitor_id, session_id, needs_record):
+    """Database work for one attempt; runs off the page thread, no UI calls."""
+    if needs_record:
+        try:
+            counts = record_visit(visitor_id, session_id)
+            _remember_counts(counts)
+            return True, True
+        except Exception as exc:
+            _log_failure("record", exc)
+    # A recording failure does not mean the existing total is unreadable.
+    # The visit stays uncounted so the next attempt retries it.
+    try:
+        _remember_counts(get_visit_counts())
+    except Exception as exc:
+        _log_failure("fallback read" if needs_record else "read", exc)
+        return False, False
+    return not needs_record, False
+
+
+def _log_failure(action, exc):
+    # Log the failure category, never a DSN, address, token, or raw message.
+    reason = type(exc).__name__
+    if not database_url():
+        reason += "; NEON_DATABASE_URL and DATABASE_URL are both missing"
+    logging.warning("Visitor counter %s failed (%s)", action, reason)
+
+
+# The short tick only checks for due work. The database is contacted once a
+# minute when healthy, and sooner after a failed or unfinished attempt.
+@st.fragment(run_every="3s")
 def render_visitor_counter():
     try:
         headers = st.context.headers
@@ -191,37 +262,29 @@ def render_visitor_counter():
     if "_public_visit_session_id" not in st.session_state:
         st.session_state._public_visit_session_id = str(uuid.uuid4())
     session_id = st.session_state._public_visit_session_id
-    counted = st.session_state.get("_visitor_counted_session")
-    counts = st.session_state.get("_public_visit_counts") or _remember_counts(None)
-    needs_record = bool(visitor_id and session_id and counted != session_id)
-    try:
-        if needs_record:
-            counts = record_visit(visitor_id, session_id)
+    counts = _remember_counts(None)
+
+    job = st.session_state.get("_visitor_job")
+    if job is None and time.monotonic() >= st.session_state.get("_visitor_next_attempt", 0):
+        needs_record = st.session_state.get("_visitor_counted_session") != session_id
+        job = _database_jobs.submit(_sync_counts, visitor_id, session_id, needs_record)
+        st.session_state._visitor_job = job
+        wait([job], timeout=FIRST_WAIT_SECONDS if counts is None else KNOWN_WAIT_SECONDS)
+
+    if job is not None and job.done():
+        del st.session_state["_visitor_job"]
+        succeeded, recorded = job.result()
+        if recorded:
             st.session_state._visitor_counted_session = session_id
-            st.session_state._public_visit_counts = counts
+        if succeeded:
+            st.session_state._visitor_failures = 0
+            delay = REFRESH_SECONDS
         else:
-            refreshed = get_visit_counts()
-            # A shared cached read must never replace a newer recorded count.
-            if counts is None or refreshed[0] >= counts[0]:
-                counts = refreshed
-            st.session_state._public_visit_counts = counts
-    except Exception as exc:
-        # Log the failure category, never a DSN, address, token, or raw message.
-        logging.warning("Visitor counter %s failed (%s)",
-                        "record" if needs_record else "read", type(exc).__name__)
-        if needs_record:
-            # Recording failure does not mean the existing total is unreadable.
-            # Leave the visit uncounted so the next fragment run retries it.
-            try:
-                refreshed = get_visit_counts()
-                if counts is None or refreshed[0] >= counts[0]:
-                    counts = refreshed
-            except Exception as read_exc:
-                logging.warning("Visitor counter fallback read failed (%s)",
-                                type(read_exc).__name__)
-    counts = _remember_counts(counts)
-    if counts is not None:
-        st.session_state._public_visit_counts = counts
+            failures = st.session_state.get("_visitor_failures", 0)
+            st.session_state._visitor_failures = failures + 1
+            delay = RETRY_SECONDS[min(failures, len(RETRY_SECONDS) - 1)]
+        st.session_state._visitor_next_attempt = time.monotonic() + delay
+        counts = _remember_counts(None)
 
     value = f"{int(counts[1]):,}" if counts is not None else "unavailable"
     st.markdown(
@@ -231,7 +294,7 @@ def render_visitor_counter():
         [data-testid="stLayoutWrapper"]:has(> .st-key-public_visitor_corner),
         .st-key-public_visitor_corner {
             position: fixed;
-            top: 3.25rem;
+            top: 4rem;
             right: 1rem;
             width: max-content !important;
             max-width: calc(100vw - 2rem);
