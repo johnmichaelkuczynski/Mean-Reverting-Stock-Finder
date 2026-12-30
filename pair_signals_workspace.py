@@ -1,6 +1,7 @@
 """The Pair Signals page."""
 import math
 from datetime import datetime
+from html import escape
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -56,22 +57,27 @@ def _score_text(value):
     return f"{abs(value):.1f}% {'above' if value >= 0 else 'below'} mean"
 
 
+def _today_level(gap):
+    """Today's score at one decimal, rounded outward so today itself matches."""
+    return (math.floor if gap > 0 else math.ceil)(gap * 10) / 10
+
+
 def _condition(column, slot, item):
     """One security's condition, defaulting to today's live reading."""
     symbol, current = item["symbol"], item["current"]
     direction_key, level_key = f"ps_direction_{slot}_{symbol}", f"ps_level_{slot}_{symbol}"
     seeded = f"ps_seeded_{slot}_{symbol}"
     # Streamlit drops widget values when the page is left; keep the user's choice.
-    for key in (direction_key, level_key):
+    for key in (direction_key, level_key, seeded):
         if key in st.session_state:
             st.session_state[key] = st.session_state[key]
-    if current and (not st.session_state.get(seeded) or level_key not in st.session_state):
-        above = current["gap"] > 0
-        st.session_state[direction_key] = _DIRECTIONS[0 if above else 1]
-        # Round outward so today's own reading satisfies its default condition.
-        rounding = math.floor if above else math.ceil
-        st.session_state[level_key] = rounding(current["gap"] * 10) / 10
-        st.session_state[seeded] = True
+    if current:
+        default = (_DIRECTIONS[0 if current["gap"] > 0 else 1], _today_level(current["gap"]))
+        chosen = (st.session_state.get(direction_key), st.session_state.get(level_key))
+        # An untouched default keeps following today's score, as the verdict does.
+        if level_key not in st.session_state or chosen == st.session_state.get(seeded):
+            st.session_state[direction_key], st.session_state[level_key] = default
+            st.session_state[seeded] = default
     with column:
         st.markdown(f"**{symbol}**")
         if current:
@@ -134,10 +140,43 @@ def _percent(value, signed=True):
     return f"{value:+.1f}%" if signed else f"{value:.1f}%"
 
 
-def _table(b, days, starts):
+def _render_verdict(a, b, days):
+    """The large BUY / SELL / NO SIGNAL reading on Security A."""
+    result = None
+    if a["current"] and b["current"]:
+        past = days[days < pd.Timestamp(a["current"]["day"])]
+        result = pairs.verdict(a["scores"].loc[past], b["scores"].loc[past],
+                               _today_level(a["current"]["gap"]),
+                               _today_level(b["current"]["gap"]),
+                               _outcomes(a["closes"], 12))
+    label = result["label"] if result else "NO SIGNAL"
+    color = {"BUY": "#15803d", "SELL": "#b91c1c"}.get(label, "#6b7280")
+    st.markdown(
+        f'<div style="background:{color};color:white;border-radius:12px;padding:18px;'
+        f'text-align:center;font-size:clamp(2.4rem,7vw,4.5rem);font-weight:900;">'
+        f'{escape(a["symbol"])}: {label}</div>', unsafe_allow_html=True)
+    if not result:
+        st.markdown("Live price unavailable — no verdict from today's scores.")
+        return
+    cases = result["cases"]
+    if cases["count"]:
+        sentence = (
+            f"In {cases['count']} past case{'' if cases['count'] == 1 else 's'} like today, "
+            f"{a['symbol']} was up a year later {cases['positive']:.0f}% of the time, with a "
+            f"median return of {cases['median']:+.1f}%, vs. {result['typical']:+.1f}% on a typical day.")
+    else:
+        sentence = "There are no past cases like today with a full year of later data."
+    if result["loosened"]:
+        sentence += " Thresholds were loosened to " + " and ".join(
+            f"{item['symbol']} {side} {level + 0.0:+.1f}%"
+            for item, side, level in zip((a, b), result["sides"], result["levels"])) + "."
+    st.markdown(sentence)
+
+
+def _table(a, days, starts):
     rows = []
     for months in pairs.HORIZONS:
-        outcomes = _outcomes(b["closes"], months)
+        outcomes = _outcomes(a["closes"], months)
         after, every = pairs.summarize(outcomes, starts), pairs.summarize(outcomes, days)
         rows.append({
             "Period": f"{months} month{'s' if months > 1 else ''}",
@@ -202,6 +241,8 @@ def render_pair_signals_workspace():
         st.error("No shared trading days in that date range.")
         return
 
+    _render_verdict(a, b, days)
+
     column_a, column_b = st.columns(2)
     direction_a, level_a = _condition(column_a, "a", a)
     direction_b, level_b = _condition(column_b, "b", b)
@@ -219,12 +260,12 @@ def render_pair_signals_workspace():
                     key=f"ps_chart_{suffix}",
                     config={"scrollZoom": True, "displaylogo": False})
 
-    st.subheader(f"What {b['symbol']} did next")
-    st.table(_table(b, days, starts).set_index("Period"))
+    st.subheader(f"What {a['symbol']} did next")
+    st.table(_table(a, days, starts).set_index("Period"))
     st.caption(
         "Score = % above (+) or below (−) the Backtesting page's mean trendline, fitted on each day "
-        "using only data up to that day; scoring starts after two years of history. Consecutive "
-        "matching days count once, from the first. Returns run from that day's close; periods "
+        "using only data up to that day; scoring starts after two years of history. A matching day "
+        "within 60 calendar days of the previous match belongs to the same case, dated from its first day. Returns run from that day's close; periods "
         "without enough later data are left out. Worst drop = lowest close during the period "
         "compared with the starting close, across all cases."
     )

@@ -6,6 +6,8 @@ from backtesting_engine import DEFAULT_WARMUP_YEARS, walk_forward_fit
 
 HORIZONS = (1, 3, 6, 12)
 MIN_CASES = 10
+CASE_GAP_DAYS = 60  # calendar days
+LOOSEN_STEP = 5.0
 
 
 def closes_series(history, today):
@@ -28,9 +30,12 @@ def meets(score, direction, level):
 
 
 def occurrence_starts(mask):
-    """First day of each run of consecutive matching (shared trading) days."""
-    mask = mask.astype(bool)
-    return mask.index[mask & ~mask.shift(1, fill_value=False)]
+    """First day of each case: a match within 60 days of the previous one joins it."""
+    matched = mask.index[mask.astype(bool)]
+    if not len(matched):
+        return matched
+    new = np.r_[True, np.diff(matched.values) > np.timedelta64(CASE_GAP_DAYS, "D")]
+    return matched[new]
 
 
 def forward_outcomes(closes, months):
@@ -55,3 +60,31 @@ def summarize(outcomes, days):
             "median": float(chosen["return"].median()),
             "positive": float((chosen["return"] > 0).mean() * 100),
             "worst": float(chosen["drop"].min())}
+
+
+def verdict(score_a, score_b, today_a, today_b, outcomes):
+    """BUY / SELL / NO SIGNAL on A from past days like today's pair of scores.
+
+    score_a and score_b are past daily scores on the same dates; outcomes are
+    A's 12-month results. Thresholds loosen toward 0 until there are enough cases.
+    """
+    sides = ["at or above" if value > 0 else "at or below" for value in (today_a, today_b)]
+    steps = 0
+    while True:
+        far = [max(0.0, abs(value) - steps * LOOSEN_STEP) for value in (today_a, today_b)]
+        levels = [size if side == "at or above" else -size for size, side in zip(far, sides)]
+        starts = occurrence_starts(meets(score_a, sides[0], levels[0])
+                                   & meets(score_b, sides[1], levels[1]))
+        cases = summarize(outcomes, starts)
+        if cases["count"] >= MIN_CASES or not any(far):
+            break
+        steps += 1
+    typical = summarize(outcomes, score_a.index)["median"]
+    label = "NO SIGNAL"
+    if cases["count"] >= MIN_CASES:
+        if cases["median"] > typical and cases["positive"] >= 65:
+            label = "BUY"
+        elif cases["median"] < 0 and cases["positive"] < 50:
+            label = "SELL"
+    return {"label": label, "cases": cases, "typical": typical, "sides": sides,
+            "levels": levels, "loosened": steps > 0}
