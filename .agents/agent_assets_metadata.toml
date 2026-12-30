@@ -1118,3 +1118,31 @@ mtime_ms = 1798657045710
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:b0d92c61-69e9-4427-b00c-62f99328260c/bb62c24a-e2b5-4b4d-9030-63f50c1c42ad/b7b1e150-ec82-4859-bb91-6e1db162ac34"
 storage_version_token = "1798657065453391"
 content_type = "image/png"
+
+[[outputs]]
+id = "zyUUvcLUoGcFhLcB_vAGB"
+uri = "file://screenshots/meme-download.png"
+type = "image"
+title = "Downloaded test meme"
+description = "The PNG saved by the Download button"
+logical_id = "acb938b7-f799-4b85-adb9-6a03043c32ca"
+content_hash = "sha256:2b746e34ee32f1bdbb04a4e0f5c4ca3a7a0f60648cc5cefd61b318b52c8be0cd"
+size = 1964954
+mtime_ms = 1798662908863
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:b0d92c61-69e9-4427-b00c-62f99328260c/acb938b7-f799-4b85-adb9-6a03043c32ca/51b94da6-2979-43fd-befc-1ad7141bd5ec"
+storage_version_token = "1798662945251020"
+content_type = "image/png"
+
+[[outputs]]
+id = "VRU4UWz_6Yx4xTm39C3p8"
+uri = "file://screenshots/meme-maker.png"
+type = "image"
+title = "Meme Maker page"
+description = "The editor in the development app"
+logical_id = "0a6f04dd-86ab-41ff-8265-57b1bc1aa7f4"
+content_hash = "sha256:37cdcc23e40d685c1a8e28335bfca39c920981c25ae2e9894d5d15ddba41e69a"
+size = 785619
+mtime_ms = 1798662908427
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:b0d92c61-69e9-4427-b00c-62f99328260c/0a6f04dd-86ab-41ff-8265-57b1bc1aa7f4/1ffeccae-ecc2-4908-afba-3715ed2bd365"
+storage_version_token = "1798662945840815"
+content_type = "image/png"
