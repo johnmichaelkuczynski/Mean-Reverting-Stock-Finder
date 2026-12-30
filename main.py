@@ -32,7 +32,6 @@ from backtesting_workspace import render_backtesting_workspace
 from compare_backtests_workspace import render_compare_backtests_workspace
 from top10_workspace import render_top10_workspace
 from pair_signals_workspace import render_pair_signals_workspace
-from meme_maker import render_meme_maker
 
 _backtesting_page = st.Page(render_backtesting_workspace, title="4 · Backtesting", url_path="backtesting")
 st.session_state["_nav_page_backtesting"] = _backtesting_page
@@ -46,7 +45,6 @@ page = st.navigation(
         st.Page(render_compare_backtests_workspace, title="5 · Compare Backtests", url_path="compare-backtests"),
         st.Page(render_top10_workspace, title="Top 10", url_path="top-10"),
         st.Page(render_pair_signals_workspace, title="Pair Signals", url_path="pair-signals"),
-        st.Page(render_meme_maker, title="Meme Maker", url_path="meme-maker"),
     ],
     position="top",
 )
