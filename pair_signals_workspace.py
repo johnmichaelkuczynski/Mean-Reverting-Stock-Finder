@@ -199,7 +199,7 @@ def render_pair_signals_workspace():
     st.title("Pair Signals")
     left, right = st.columns(2)
     entered = (left.text_input("Security A", "SOXL", key="ps_symbol_a"),
-               right.text_input("Security B", "QQQ", key="ps_symbol_b"))
+               right.text_input("Security B", "VIX", key="ps_symbol_b"))
     try:
         symbols = [normalize_stock_symbol(value) for value in entered]
     except ValueError as error:
