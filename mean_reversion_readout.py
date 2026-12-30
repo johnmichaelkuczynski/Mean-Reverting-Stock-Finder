@@ -11,6 +11,7 @@ import streamlit as st
 from mean_reversion_winner import CONFIG
 from mean_reversion_channels import YEAR_DAYS
 from crypto_assets import fetch_crypto_quote, format_asset_price, is_crypto_symbol
+from market_indices import INDICES
 
 POSITION_DATE = "mr_workspace_position_date"
 
@@ -20,6 +21,14 @@ def _current_quote(symbol):
     if is_crypto_symbol(symbol):
         try:
             return fetch_crypto_quote(symbol)
+        except Exception:
+            return None
+    if symbol in INDICES:  # Tiingo carries no index levels (VIX, SPX, SOX...).
+        try:
+            from benchmark_quotes import fetch_quote as fetch_index_quote
+            quote = fetch_index_quote(symbol)
+            observed = datetime.fromisoformat(quote["observed_at"]).astimezone(ZoneInfo("America/New_York"))
+            return {**quote, "observed_label": observed.strftime("%b %-d, %Y %I:%M:%S %p ET")}
         except Exception:
             return None
     from tiingo_market_data import TiingoError, fetch_quote
@@ -353,6 +362,11 @@ def render_stock_readout(history, company_name, analysis, scores, channel=None,
         first = date.fromisoformat(history["dates"][0] if has_chart_mean else analysis["trend_dates"][0])
         last = date.fromisoformat(history["dates"][-1] if has_chart_mean else analysis["trend_dates"][-1])
         chosen = st.session_state.get(POSITION_DATE, last)
+        # A date picked for another stock or interval must not hide this one's "now".
+        shown = (str(history.get("symbol")), last)
+        if st.session_state.get("_position_date_for") != shown:
+            st.session_state["_position_date_for"] = shown
+            chosen = last
         if not isinstance(chosen, date):
             chosen = last
         st.session_state[POSITION_DATE] = min(last, max(first, chosen))

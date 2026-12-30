@@ -102,8 +102,11 @@ def fetch_quote(symbol):
                                result["indicators"]["quote"][0].get("close") or []))
         candidates = [(t, p) for t, p in candidates if t and p is not None and math.isfinite(float(p)) and float(p)>0]
         timestamp, price = max(candidates, key=lambda pair: pair[0])
-        return valid_quote(price, timestamp, meta.get("currency"), "Yahoo Finance",
-                           "points" if symbol in INDICES else None)
+        quote = valid_quote(price, timestamp, meta.get("currency"), "Yahoo Finance",
+                            "points" if symbol in INDICES else None)
+        if meta.get("chartPreviousClose"):  # previous day's close, for the day change
+            quote["prev_close"] = float(meta["chartPreviousClose"])
+        return quote
     # Custom benchmarks use their existing EODHD symbol, not a guessed Yahoo mapping.
     from data_providers import EODHD_KEY
     response = requests.get("https://eodhd.com/api/real-time/" + symbol,

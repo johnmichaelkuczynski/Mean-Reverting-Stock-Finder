@@ -1090,3 +1090,31 @@ mtime_ms = 1798135996654
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:b0d92c61-69e9-4427-b00c-62f99328260c/104513ce-96c7-491c-bd4e-0fd5f0d49f3e/59570390-3097-4701-ac49-bb7a39ed4b4d"
 storage_version_token = "1798136022176907"
 content_type = "image/png"
+
+[[outputs]]
+id = "48ThVH7qi2a9-w-nwecpc"
+uri = "file://screenshots/vix-live.png"
+type = "image"
+title = "VIX with current price"
+description = "Development app, Mean Reversion page, Dec 30, 2026"
+logical_id = "45a697cc-bac3-4fff-bcd4-4032363e7ad6"
+content_hash = "sha256:5fab3cac109b5210fd7be29f5ee45d7de83e42b73e5b7d540fc50138a16a741a"
+size = 140562
+mtime_ms = 1798655120832
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:b0d92c61-69e9-4427-b00c-62f99328260c/45a697cc-bac3-4fff-bcd4-4032363e7ad6/0dedc061-7700-415a-9eba-b5b5f4eaf2fe"
+storage_version_token = "1798655132762392"
+content_type = "image/png"
+
+[[outputs]]
+id = "xEVIJzbqcXcFrBrfVcXnp"
+uri = "file://screenshots/pair-signals.png"
+type = "image"
+title = "Pair Signals page"
+description = "Development app, SOXL and QQQ with today's default conditions, Dec 30, 2026"
+logical_id = "bb62c24a-e2b5-4b4d-9030-63f50c1c42ad"
+content_hash = "sha256:ac7bddb0098fbdf5c9fc12b5e962f884c80e8b24661ee60820d2fa62f622ed53"
+size = 266368
+mtime_ms = 1798655633095
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:b0d92c61-69e9-4427-b00c-62f99328260c/bb62c24a-e2b5-4b4d-9030-63f50c1c42ad/d580eca0-406f-40b0-90db-22ed86f59357"
+storage_version_token = "1798655645675489"
+content_type = "image/png"
