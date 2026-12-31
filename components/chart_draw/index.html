@@ -2007,6 +2007,15 @@ function normalCdf(value) {
   return value >= 0 ? cdf : 1 - cdf;
 }
 
+function lastChartPrice() {
+  var trace = soxlMarketTrace();
+  for (var index = trace.y.length - 1; index >= 0; index--) {
+    var price = Number(trace.y[index]);
+    if (price > 0 && Number.isFinite(price)) return {price: price, date: String(trace.x[index]).slice(0, 10)};
+  }
+  return null;
+}
+
 function getHitProbabilityModel() {
   if (hitProbabilityModel) return hitProbabilityModel;
   if (
@@ -2033,7 +2042,9 @@ function getHitProbabilityModel() {
     return total + difference * difference;
   }, 0) / Math.max(1, logReturns.length - 1);
   var lastIndex = chartData.prices.length - 1;
-  var latestPrice = latestMarketQuote ? Number(latestMarketQuote.price) : NaN;
+  // While the live feed is down, start from the newest price drawn on the chart.
+  var backup = latestMarketQuote ? null : lastChartPrice();
+  var latestPrice = latestMarketQuote ? Number(latestMarketQuote.price) : backup ? backup.price : NaN;
   var latestTimestamp = new Date(chartData.dates[lastIndex]).getTime();
   var annualVolatility = Math.sqrt(variance * 252);
   var annualLogDrift = mean * 252;
@@ -2048,6 +2059,7 @@ function getHitProbabilityModel() {
     latestTimestamp: latestTimestamp,
     annualLogDrift: annualLogDrift,
     annualVolatility: annualVolatility,
+    backup: backup,
     observations: logReturns.length
   };
   return hitProbabilityModel;
@@ -2273,6 +2285,11 @@ function inspectTrendLine(event) {
     appendAnyPriceRow(timestamp);
     var qualification = document.createElement('div');
     qualification.textContent = 'Historical-model estimates';
+    var startingPoint = getHitProbabilityModel();
+    if (startingPoint && startingPoint.backup) {
+      qualification.textContent += ' \u00b7 live price unavailable, using $' +
+        startingPoint.backup.price.toFixed(2) + ' from ' + startingPoint.backup.date;
+    }
     trendTooltip.appendChild(qualification);
     trendTooltip.style.display = 'block';
     document.body.classList.add('projection-readout-active');
