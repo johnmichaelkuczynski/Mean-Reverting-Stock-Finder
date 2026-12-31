@@ -19,6 +19,18 @@ BACKEND = "http://127.0.0.1:8501"
 state = None
 ready = False
 
+GOOGLE_TAG = """
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-60493ZEGE5"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'G-60493ZEGE5');
+</script>
+"""
+
 
 def framework_asset_root():
     """Locate framework files without importing Streamlit before the listener."""
@@ -62,7 +74,7 @@ def websocket_origin_allowed(origin, host):
 
 def mean_reversion_startup_page():
     """Keep page one recognizable while the interactive server starts."""
-    return """<!doctype html><html><head><meta charset="utf-8">
+    return """<!doctype html><html><head>""" + GOOGLE_TAG + """<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mean Reversion</title>
 <style>body{margin:0;background:#f0f4fa;color:#1a1a2e;font:16px system-ui}
@@ -105,7 +117,7 @@ def saved_page(value):
     from market_health import diagnostics_html
     from market_state_store import read_health
     content += diagnostics_html(value, read_health())
-    return ("<!doctype html><html><head><meta charset='utf-8'><title>Mean Reversion</title>"
+    return ("<!doctype html><html><head>" + GOOGLE_TAG + "<meta charset='utf-8'><title>Mean Reversion</title>"
             "<style>body{background:#f0f4fa;color:#172033;font:16px system-ui;padding:5%;}"
             "section{background:white;border:1px solid #ddd;border-radius:14px;padding:24px;margin:12px 0}"
             ".cards{display:flex;gap:24px}.cards section{flex:1}</style></head><body>" + content +
@@ -175,6 +187,16 @@ class Gateway(tornado.web.RequestHandler):
                 BACKEND + self.request.uri, method=self.request.method, headers=headers,
                 body=self.request.body if self.request.method not in ("GET", "HEAD") else None,
                 follow_redirects=False, raise_error=False, request_timeout=120)
+            if result.code == 304 and "." not in self.request.path.rsplit("/", 1)[-1]:
+                # A browser's cached copy of the app page may predate the tag.
+                unconditional = headers.copy()
+                unconditional.pop("If-None-Match", None)
+                unconditional.pop("If-Modified-Since", None)
+                fresh = await tornado.httpclient.AsyncHTTPClient().fetch(
+                    BACKEND + self.request.uri, method=self.request.method, headers=unconditional,
+                    follow_redirects=False, raise_error=False, request_timeout=120)
+                if self.is_app_shell(fresh):
+                    result = fresh
             self.set_status(result.code)
             for key, value in result.headers.get_all():
                 if key.lower() not in ("transfer-encoding", "connection", "content-length", "content-encoding"):
@@ -185,11 +207,23 @@ class Gateway(tornado.web.RequestHandler):
             if result.code in (204, 304) or self.request.method == "HEAD":
                 self.finish()
             else:
-                self.finish(result.body)
+                body = result.body
+                if self.is_app_shell(result):
+                    body = body.replace(b"<head>", b"<head>" + GOOGLE_TAG.encode(), 1)
+                    self.clear_header("Etag")
+                    self.clear_header("Last-Modified")
+                self.finish(body)
         except Exception as exc:
             print("Gateway upstream failure:", type(exc).__name__, flush=True)
             self.set_status(503)
             self.finish("Interactive service is starting. Please retry shortly.")
+
+
+    def is_app_shell(self, result):
+        """Only the app's page document; component frames and files are not pages."""
+        return (result.headers.get("Content-Type", "").startswith("text/html")
+                and not self.request.path.startswith(("/component/", "/media/"))
+                and b'<div id="root">' in (result.body or b""))
 
 
 class Socket(tornado.websocket.WebSocketHandler):
