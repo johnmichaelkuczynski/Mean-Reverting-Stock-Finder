@@ -1146,3 +1146,17 @@ mtime_ms = 1798662908427
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:b0d92c61-69e9-4427-b00c-62f99328260c/0a6f04dd-86ab-41ff-8265-57b1bc1aa7f4/1ffeccae-ecc2-4908-afba-3715ed2bd365"
 storage_version_token = "1798662945840815"
 content_type = "image/png"
+
+[[outputs]]
+id = "RaMw9C8DSpWR2aw_7KkjT"
+uri = "file://screenshots/any-price-desktop.png"
+type = "image"
+title = "Any price row in the frozen popup"
+description = "Development app, SOXL page"
+logical_id = "6174f2c1-bb0e-4484-b88a-698269deddb5"
+content_hash = "sha256:a8a2419841be26ff514ae657225f31b78f7153b7a17c1c52f9005e9e9f7f782d"
+size = 202692
+mtime_ms = 1798745706158
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:b0d92c61-69e9-4427-b00c-62f99328260c/6174f2c1-bb0e-4484-b88a-698269deddb5/4157ea44-09a8-44b6-bc28-e20e559a5f40"
+storage_version_token = "1798745865489107"
+content_type = "image/png"

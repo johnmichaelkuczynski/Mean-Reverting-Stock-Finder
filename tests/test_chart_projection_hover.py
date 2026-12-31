@@ -48,6 +48,7 @@ var chartDiv = {
 function lineTimestamp(line, index) { return line['x'+index]; }
 function getFutureEndMs() { return end; }
 function formatProjectedDate() { return 'Jan 1, 2030'; }
+function msToDateStr() { return '2030-01-01'; }
 var probabilityCalls = [];
 function formatHitProbability(price, timestamp) {
   probabilityCalls.push({price, timestamp});

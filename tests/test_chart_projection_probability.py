@@ -161,7 +161,7 @@ results = [1, 7, 30, 90, 365, 730, 1825].map(function(days) {
     def test_only_one_projection_hover_path_retains_probability(self):
         html, _ = _probability_source()
         wording = "Probability of hitting this by or before this date:"
-        self.assertEqual(html.count(wording), 4)
+        self.assertEqual(html.count(wording), 5)
         self.assertIn("body.projection-readout-active .hoverlayer { visibility: hidden; }", html)
         self.assertIn("document.body.classList.remove('projection-readout-active')", html)
         trend_traces = html.split("var segment = trendPoints(", 1)[1].split("var shapes = []", 1)[0]

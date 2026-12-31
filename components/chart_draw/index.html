@@ -216,6 +216,11 @@
   }
   #trend-tooltip .projection-comparison-price { font-size: 16px; font-weight: 700; }
   body.projection-readout-active .hoverlayer { visibility: hidden; }
+  #trend-tooltip .tooltip-close { float: right; position: sticky; top: 0; z-index: 1; margin: -4px -6px 0 8px; width: 30px; height: 30px; border: 0;
+    border-radius: 6px; background: #334155; color: #fff; font-size: 18px; line-height: 1; cursor: pointer; }
+  #trend-tooltip .any-price { background: #334155; }
+  #trend-tooltip .any-price label { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 0; }
+  #trend-tooltip .any-price input { width: 150px; font-size: 16px; padding: 3px 6px; border: 0; border-radius: 4px; }
   #trend-tooltip { position: fixed; z-index: 1000; max-width: calc(100vw - 16px); }
   #cursor-tools {
     display: none; position: absolute; z-index: 160; width: 250px;
@@ -1426,7 +1431,7 @@ function eraseFromCursor(event) {
 }
 
 function openCursorTools(event) {
-  if (currentMode === 'select') return;
+  if (currentMode === 'select' || trendTooltip.contains(event.target)) return;
   event.preventDefault();
   event.stopPropagation();
   inspectTrendLine(event);
@@ -1458,7 +1463,7 @@ function openCursorTools(event) {
   if (top + menuHeight > chartContainer.clientHeight - 8) top = localY - menuHeight - 12;
   cursorTools.style.left = left + 'px';
   cursorTools.style.top = Math.max(8, top) + 'px';
-  trendTooltip.style.display = 'none';
+  hideTrendTooltip();
 }
 
 function getFutureEndMs() {
@@ -1619,8 +1624,9 @@ function resetView() {
   document.getElementById('widthSlider').value = currentChartWidth;
   document.getElementById('widthValue').textContent = '100%';
   chartContainer.style.width = '100%';
-  trendTooltip.style.display = 'none';
-  document.body.classList.remove('projection-readout-active');
+  tooltipFrozen = false;
+  trendTooltip.style.zIndex = '';
+  hideTrendTooltip();
   return renderChart({resetViewport:true}).then(function() {
     chartScroll.scrollLeft = 0;
     chartScroll.scrollTop = 0;
@@ -1889,6 +1895,7 @@ function undoLastAction() {
 }
 
 document.addEventListener('keydown', function(event) {
+  if (trendTooltip.contains(event.target)) return;
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
     if (undoStack.length === 0) return;
     event.preventDefault();
@@ -2158,13 +2165,12 @@ document.getElementById('projection-line').addEventListener('change', function()
 function inspectTrendLine(event) {
   if (event.target && trendTooltip.contains(event.target)) return;
   lastProjectionPointer = {clientX:event.clientX, clientY:event.clientY};
-  document.body.classList.remove('projection-readout-active');
   hoveredLineIndex = -1;
   hoveredLineDistance = Infinity;
-  trendTooltip.style.display = 'none';
+  hideTrendTooltip();
   // Selection mode still supports inspection; only an active drag hides it.
   if (selecting || lines.length === 0) {
-    trendTooltip.style.display = 'none';
+    hideTrendTooltip();
     return;
   }
   var layout = chartDiv._fullLayout;
@@ -2177,7 +2183,7 @@ function inspectTrendLine(event) {
     mouseX < plotArea.l || mouseX > plotArea.l + plotArea.w ||
     mouseY < plotArea.t || mouseY > plotArea.t + plotArea.h
   ) {
-    trendTooltip.style.display = 'none';
+    hideTrendTooltip();
     return;
   }
 
@@ -2223,7 +2229,7 @@ function inspectTrendLine(event) {
   if (!nearest) {
     hoveredLineIndex = -1;
     hoveredLineDistance = Infinity;
-    trendTooltip.style.display = 'none';
+    hideTrendTooltip();
     return;
   }
 
@@ -2234,7 +2240,7 @@ function inspectTrendLine(event) {
   // a narrow pixel target. Keep ordinary historical price hovers available.
   var lastPriceDate = chartData && chartData.dates.length
     ? Date.parse(chartData.dates[chartData.dates.length - 1]) : -Infinity;
-  if (requestedLine !== '' || timestamp > lastPriceDate || nearest.distance <= 24) {
+  if (!tooltipFrozen && (requestedLine !== '' || timestamp > lastPriceDate || nearest.distance <= 24)) {
     trendTooltip.style.backgroundColor = '#0f172a';
     trendTooltip.replaceChildren();
     var heading = document.createElement('strong');
@@ -2264,6 +2270,7 @@ function inspectTrendLine(event) {
       section.appendChild(probabilityRow);
       trendTooltip.appendChild(section);
     });
+    appendAnyPriceRow(timestamp);
     var qualification = document.createElement('div');
     qualification.textContent = 'Historical-model estimates';
     trendTooltip.appendChild(qualification);
@@ -2323,15 +2330,160 @@ function inspectTrendLine(event) {
   }
 }
 
+// A click or tap on the chart pins the readout until its X is pressed.
+var tooltipFrozen = false;
+
+function hideTrendTooltip() {
+  if (tooltipFrozen) return;
+  document.body.classList.remove('projection-readout-active');
+  trendTooltip.style.display = 'none';
+}
+
+function anyPriceProbability(priceText, dateText, shownDate, shownTimestamp) {
+  var price = Number(priceText);
+  // An untouched date is the popup's own instant, so results match the line rows.
+  var timestamp = dateText === shownDate ? shownTimestamp : new Date(dateText + 'T12:00:00').getTime();
+  if (!(price > 0) || !Number.isFinite(price) || !Number.isFinite(timestamp)) return '\u2014';
+  var probability = estimateHitProbability(price, timestamp);
+  if (probability !== null && probability < 0.001) return '<0.1%';
+  return formatHitProbability(price, timestamp);
+}
+
+function appendAnyPriceRow(timestamp) {
+  var section = document.createElement('section');
+  section.className = 'projection-comparison any-price';
+  var title = document.createElement('strong');
+  title.textContent = 'Any price';
+  section.appendChild(title);
+  function field(text, type, value) {
+    var label = document.createElement('label');
+    var caption = document.createElement('span');
+    caption.textContent = text;
+    var input = document.createElement('input');
+    input.type = type;
+    input.value = value;
+    label.appendChild(caption);
+    label.appendChild(input);
+    section.appendChild(label);
+    return input;
+  }
+  var shownDate = msToDateStr(timestamp);
+  var price = field('Price ($)', 'number', '');
+  price.min = '0';
+  price.step = 'any';
+  price.inputMode = 'decimal';
+  var date = field('Date', 'date', shownDate);
+  var result = document.createElement('div');
+  function update() {
+    result.textContent = 'Probability of hitting this by or before this date: ' +
+      anyPriceProbability(price.value, date.value, shownDate, timestamp) +
+      (price.value ? '.' : '');
+  }
+  price.oninput = update;
+  date.oninput = update;
+  update();
+  section.appendChild(result);
+  trendTooltip.appendChild(section);
+}
+
+function freezeTrendTooltip(event) {
+  inspectTrendLine({clientX: event.clientX, clientY: event.clientY, type: 'click', target: chartDiv});
+  if (trendTooltip.style.display !== 'block') return;
+  tooltipFrozen = true;
+  trendTooltip.style.pointerEvents = 'auto';
+  trendTooltip.style.zIndex = '100000';  // above the floating chart controls
+  var close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'tooltip-close';
+  close.textContent = '\u00d7';
+  close.setAttribute('aria-label', 'Close');
+  close.onclick = function(clickEvent) {
+    clickEvent.stopPropagation();
+    tooltipFrozen = false;
+    trendTooltip.style.zIndex = '';
+    hideTrendTooltip();
+  };
+  trendTooltip.insertBefore(close, trendTooltip.firstChild);
+  clearOfPageHeader();
+  clearOfControls();
+}
+
+// The page's own top bar also draws above this frame; keep the X below it.
+function clearOfPageHeader() {
+  var edge = 0;
+  try {
+    var header = window.parent !== window && window.parent.document.querySelector('[data-testid="stHeader"]');
+    if (!header) return;
+    var bottom = header.getBoundingClientRect().bottom;
+    // The visitor counter floats in the same top corner as the X.
+    window.parent.document.querySelectorAll('.st-key-public_visitor_corner, .st-key-public_visitor_corner *')
+      .forEach(function(node) {
+        var badge = node.getBoundingClientRect();
+        if (badge.height && badge.height < 80 && badge.top < 120) bottom = Math.max(bottom, badge.bottom);
+      });
+    edge = bottom - window.frameElement.getBoundingClientRect().top + 4;
+  } catch (error) { return; }
+  var box = trendTooltip.getBoundingClientRect();
+  if (box.top >= edge) return;
+  trendTooltip.style.top = edge + 'px';
+  trendTooltip.style.maxHeight = Math.max(140, parseFloat(trendTooltip.style.maxHeight) - (edge - box.top)) + 'px';
+}
+
+// The floating controls can live on the parent page, which always draws above
+// this frame. Slide a pinned popup sideways so they do not cover its fields.
+function clearOfControls() {
+  var controls = toolbarEl.getBoundingClientRect();
+  var dx = 0, dy = 0;
+  try {
+    if (toolbarEl.ownerDocument !== document) {
+      var frame = window.frameElement.getBoundingClientRect();
+      dx = frame.left; dy = frame.top;
+    }
+  } catch (error) { return; }
+  var box = trendTooltip.getBoundingClientRect();
+  var left = controls.left - dx, right = controls.right - dx;
+  if (!controls.width || !controls.height || box.right <= left || box.left >= right ||
+      box.bottom <= controls.top - dy || box.top >= controls.bottom - dy) return;
+  var beside = left - box.width - 8 >= 8 ? left - box.width - 8 : right + 8;
+  if (beside + box.width <= window.innerWidth) trendTooltip.style.left = beside + 'px';
+}
+
 chartContainer.addEventListener('pointermove', inspectTrendLine, true);
 chartContainer.addEventListener('mousemove', inspectTrendLine, true);
 chartContainer.addEventListener('click', inspectTrendLine, true);
 chartContainer.addEventListener('mouseleave', function() {
-  document.body.classList.remove('projection-readout-active');
   hoveredLineIndex = -1;
   hoveredLineDistance = Infinity;
-  trendTooltip.style.display = 'none';
+  hideTrendTooltip();
 });
+
+// A tap is a short press that does not travel; pans and line drags never freeze.
+var tapStart = null;
+chartDiv.addEventListener('pointerdown', function(event) {
+  var plain = event.isPrimary && event.button === 0 && currentMode !== 'draw' && currentMode !== 'select' &&
+    !(event.target.closest && event.target.closest('.legend, .modebar, .rangeselector, .rangeslider-container'));
+  tapStart = plain ? {id: event.pointerId, x: event.clientX, y: event.clientY, at: Date.now()} : null;
+}, true);
+function tapTravelled(event) {
+  return Math.hypot(event.clientX - tapStart.x, event.clientY - tapStart.y) >
+    (event.pointerType === 'touch' ? 10 : 4);
+}
+document.addEventListener('pointermove', function(event) {
+  if (tapStart && (event.pointerId !== tapStart.id || tapTravelled(event))) tapStart = null;
+}, true);
+document.addEventListener('pointercancel', function() { tapStart = null; }, true);
+document.addEventListener('pointerup', function(event) {
+  var start = tapStart;
+  if (!start || event.pointerId !== start.id) return;
+  var moved = tapTravelled(event);
+  tapStart = null;
+  if (moved || tooltipFrozen || Date.now() - start.at > 500) return;
+  var plot = chartDiv._fullLayout && chartDiv._fullLayout._size;
+  if (!plot) return;
+  var bounds = chartDiv.getBoundingClientRect();
+  var x = event.clientX - bounds.left, y = event.clientY - bounds.top;
+  if (x >= plot.l && x <= plot.l + plot.w && y >= plot.t && y <= plot.t + plot.h) freezeTrendTooltip(event);
+}, true);
 
 chartContainer.addEventListener('click', function(event) {
   if (!cursorTools.contains(event.target)) hideCursorTools();
@@ -2913,10 +3065,7 @@ function renderChart(options) {
       date: msToDateStr,
       active: function(active) {
         chartGestureActive = active;
-        if (active) {
-          trendTooltip.style.display = 'none';
-          document.body.classList.remove('projection-readout-active');
-        }
+        if (active) hideTrendTooltip();
       },
       begin: function() {
         channelUndoDepth = undoStack.length;
