@@ -21,13 +21,13 @@ ready = False
 
 GOOGLE_TAG = """
 <!-- Google tag (gtag.js) -->
-<script async src="https://www.googletagmanager.com/gtag/js?id=G-60493ZEGE5"></script>
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-ZEMLHVNKW7"></script>
 <script>
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
 
-  gtag('config', 'G-60493ZEGE5');
+  gtag('config', 'G-ZEMLHVNKW7');
 </script>
 """
 
