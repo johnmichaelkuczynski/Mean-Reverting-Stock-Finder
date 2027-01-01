@@ -343,6 +343,7 @@ def _make_figure(primary, comparisons, model, show_lines=True):
                     ),
                 ))
     fig.update_layout(
+        meta={"price_note": (model or {}).get("price_note", "")},
         height=520, margin={"l": 18, "r": 18, "t": 18, "b": 38},
         paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
         font={"color": "#40504e", "family": "sans-serif", "size": 13},

@@ -1,4 +1,4 @@
-"""Current-state figures from the live price. The last close never stands in."""
+"""Current-state figures from the live price. Only hit odds may fall back, labelled."""
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -33,11 +33,12 @@ def reading(history, quote=None):
 
 
 def live_model(model, current):
-    """Hit probabilities start from the live price, or are not shown at all."""
+    """Start hit probabilities at the live price, else at the last daily close."""
     if not model:
         return model
     if current is None:
-        return {**model, "volatility": None}
+        return {**model, "price_note": "Live price unavailable: using the last daily close "
+                f"{format_asset_price(model['latest_price'])} from {model['last_date']}."}
     return {**model, "latest_price": current["price"]}
 
 

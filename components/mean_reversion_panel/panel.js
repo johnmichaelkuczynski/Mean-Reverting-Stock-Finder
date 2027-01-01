@@ -646,6 +646,10 @@
     if (identity !== hoverIdentity) {
       hoverHeading.textContent = String(latestArgs.symbol || "Stock") + " · " + day;
       fillRows(hoverRows, rows, day);
+      var meta = ((latestArgs.figure || {}).layout || {}).meta || {};
+      document.getElementById("hover-qualification").textContent =
+        "Probability of hitting each price by or before this date. Historical-model estimates. " +
+        (meta.price_note || "");
       hoverIdentity = identity;
     }
     hoverReadout.hidden = false;
