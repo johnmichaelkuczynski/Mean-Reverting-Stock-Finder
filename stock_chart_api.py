@@ -74,6 +74,23 @@ def load_index_history(symbol, *, start_date):
             "source": "Yahoo Finance", "price_type": "Daily index close", "through": dates[-1]}
 
 
+def load_backup_history(symbol, *, start_date):
+    """Adjusted daily closes from Yahoo, only while Tiingo refuses requests."""
+    import yfinance as yf
+    from chart_payload import clean_chart_points
+    code = re.sub(r"\.US$", "", symbol).replace(".", "-")
+    frame = yf.Ticker(code).history(period="max", auto_adjust=True, timeout=20)
+    if frame.empty or "Close" not in frame:
+        raise StockHistoryUnavailable("Stock history is unavailable right now. Please try again.")
+    dates, prices = clean_chart_points(frame.index, frame["Close"])
+    kept = [(date, price) for date, price in zip(dates, prices) if date >= str(start_date)]
+    if len(kept) < 2:
+        raise ValueError(f"No daily price history was found for {symbol}.")
+    dates, prices = map(list, zip(*kept))
+    return {"symbol": symbol, "dates": dates, "prices": prices, "source": "Yahoo Finance",
+            "price_type": "Adjusted daily close", "through": dates[-1]}
+
+
 def load_stock_history(symbol, *, start_date="2000-01-01", tiingo_only=False):
     import os
     from datetime import date
@@ -99,6 +116,9 @@ def load_stock_history(symbol, *, start_date="2000-01-01", tiingo_only=False):
             headers={"Authorization": "Token " + os.environ["TIINGO_API_KEY"].strip()},
             timeout=30,
         )
+        if response.status_code == 429:
+            log.warning("Tiingo allowance exhausted; loading daily history from Yahoo Finance")
+            return load_backup_history(symbol, start_date=start_date)
         if response.status_code == 404:
             raise ValueError(f"No daily price history was found for {symbol}. Check the symbol and exchange.")
         response.raise_for_status()
